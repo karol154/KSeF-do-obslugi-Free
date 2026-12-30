@@ -1,0 +1,253 @@
+#!/bin/bash
+# instksef – instalacja ksef-app jednym poleceniem z pendrive'a (Debian 13 "trixie" amd64, bez GUI).
+#
+#   sudo bash /mnt/usb/instksef                    # pyta o wszystko, czego potrzebuje
+#   sudo bash /mnt/usb/instksef --tak --uzytkownik jan --dysk-faktur /dev/sda1
+#
+# Instaluje: pakiety (Python, Samba, Cockpit, czcionki, sudo), ksef-app w /opt/ksef-app, użytkownika usługi ksef,
+# grupy ksef-faktury i ksef-admin, udział SMB ksef_odebrane, usługę ksef-harmonogram, polecenie konf_ksef, kontrolę uprawnień.
+# Pakiety: z katalogu pakiety/debian-13-amd64 na pendrivie (bez internetu), a gdy go brak – z internetu.
+# Można uruchamiać wielokrotnie (aktualizacja): nie nadpisze config.json, tokenów ani faktur.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin   # zwykłe `su` zostawia PATH bez sbin
+ARGUMENTY=("$@")
+USB="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+LOG=/var/log/instksef.log
+PAKIETY="python3 python3-requests python3-cryptography python3-lxml python3-reportlab python3-openpyxl
+ fonts-dejavu-core tzdata samba sudo util-linux cockpit-ws cockpit-system cockpit-bridge cockpit-storaged
+ exfatprogs ntfs-3g e2fsprogs"
+FAKTURY=/srv/ksef_odebrane
+
+TAK=0; DOWOLNY=0; TRYB=auto; UZYTK=""; DYSK=""; FORMATUJ=0; START=auto
+pomoc() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; cat <<'TXT'
+Opcje:
+  --tak                 bez pytań (domyślne odpowiedzi)
+  --offline | --online  źródło pakietów (domyślnie: pendrive, jeśli ma pakiety dla tego systemu)
+  --uzytkownik NAZWA    istniejące konto dostaje dostęp do faktur (SMB) i do sudo konf_ksef
+  --dysk-faktur URZ     partycja (np. /dev/sda1) montowana na stałe jako /srv/ksef_odebrane
+  --formatuj            pozwól sformatować tę partycję na ext4 (KASUJE DANE; wymaga potwierdzenia)
+  --bez-startu          nie uruchamiaj usługi ksef-harmonogram po instalacji
+  --dowolny-system      nie pytaj, gdy system to nie Debian 13 amd64 (testy)
+TXT
+}
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --tak) TAK=1 ;; --offline) TRYB=offline ;; --online) TRYB=online ;;
+    --uzytkownik) UZYTK="${2:?}"; shift ;; --dysk-faktur) DYSK="${2:?}"; shift ;;
+    --formatuj) FORMATUJ=1 ;; --bez-startu) START=nie ;; --dowolny-system) DOWOLNY=1 ;;
+    -h|--help) pomoc; exit 0 ;; *) echo "Nieznana opcja: $1"; pomoc; exit 2 ;;
+  esac; shift
+done
+
+if [ "$(id -u)" -ne 0 ]; then
+  command -v sudo >/dev/null && exec sudo bash "$0" ${ARGUMENTY[@]+"${ARGUMENTY[@]}"}
+  echo "Uruchom jako root:  su -c 'bash $0'"; exit 1
+fi
+# `su -c` zabiera terminal sterujący (/dev/tty), a pytania i hasła go potrzebują: script daje nowy
+if [ -t 0 ] && ! { : </dev/tty; } 2>/dev/null && [ -z "${INSTKSEF_SCRIPT:-}" ] && command -v script >/dev/null; then
+  export INSTKSEF_SCRIPT=1
+  exec script -qec "$(printf '%q ' bash "$0" ${ARGUMENTY[@]+"${ARGUMENTY[@]}"})" /dev/null
+fi
+exec > >(tee -a "$LOG") 2>&1
+KONIEC=0
+trap '[ "$KONIEC" = 1 ] || { echo; echo "INSTALACJA PRZERWANA. Pełny zapis: $LOG. Można bezpiecznie uruchomić ją jeszcze raz."; }' EXIT
+echo "===== instksef $(date '+%F %T') ====="
+
+pytaj() {  # pytaj "pytanie" domyślna -> echo odpowiedź
+  local o; if [ "$TAK" = 1 ] || [ ! -t 0 ]; then echo "$2"; return; fi
+  read -r -p "$1 [$2]: " o </dev/tty; echo "${o:-$2}"
+}
+krok() { echo; echo "== $*"; }
+SYSTEMD=0; [ -d /run/systemd/system ] && SYSTEMD=1
+sc() { if [ "$SYSTEMD" = 1 ]; then systemctl "$@"; else echo "  (bez systemd – pominięto: systemctl $*)"; fi; }
+
+krok "System"
+. /etc/os-release
+ARCH=$(dpkg --print-architecture)
+echo "  $PRETTY_NAME, $ARCH, RAM $(awk '/MemTotal/{printf "%d MB", $2/1024}' /proc/meminfo)"
+CEL="${ID}-${VERSION_ID:-?}-${ARCH}"
+if [ "$ID" != debian ] || [ "${VERSION_ID:-}" != 13 ] || [ "$ARCH" != amd64 ]; then
+  echo "  UWAGA: program przygotowano dla Debiana 13 amd64."
+  [ "$DOWOLNY" = 1 ] || [ "$(pytaj 'Kontynuować mimo to? (t/n)' n)" = t ] || exit 1
+fi
+if grep -qsE '^__version__ = "[0-9]+(\.0\.0)?"$' /opt/ksef-app/ksef/__init__.py; then
+  echo "  Działa tu PEŁNA wersja programu KSeF. Wersja Free ją zastąpi: tylko odbiór faktur, jedna firma, nowy folder ksef_odebrane."
+  echo "  Wysyłanie faktur się zatrzyma. Stary folder ksef_faktury, firmy i tokeny zostają, a do pełnej wersji można wrócić."
+  [ "$TAK" = 1 ] || [ "$(pytaj 'Zainstalować wersję Free? (t/n)' n)" = t ] || { echo "  Przerwano, nic się nie zmieniło."; KONIEC=1; exit 1; }
+elif [ -f /opt/ksef-app/config.json ]; then
+  echo "  KSeF jest już zainstalowany: aktualizacja programu (firma, token, ustawienia i faktury zostają)"
+fi
+[ -f "$USB/ksef-app/deploy/install.sh" ] || { echo "Brak katalogu ksef-app obok instksef."; exit 1; }
+
+krok "Pakiety"
+REPO="$USB/pakiety/$CEL"
+if [ "$TRYB" = auto ]; then [ -f "$REPO/Packages" ] && TRYB=offline || TRYB=online; fi
+BRAKUJE=""
+for p in $PAKIETY; do
+  [ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null)" = installed ] || BRAKUJE="$BRAKUJE $p"
+done
+z_internetu() {
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $BRAKUJE
+}
+if [ -z "$BRAKUJE" ]; then
+  echo "  wszystkie potrzebne pakiety są już w systemie"
+elif [ "$TRYB" = offline ]; then
+  [ -f "$REPO/Packages" ] || { echo "Brak pakietów offline dla $CEL w $REPO"; exit 1; }
+  echo "  bez internetu: lokalne repozytorium z pendrive'a ($(ls "$REPO"/*.deb | wc -l) pakietów)"
+  dpkg --configure -a    # dokończenie instalacji przerwanej np. zanikiem prądu
+  if [ -n "${INSTKSEF_ROZPAKOWANE:-}" ]; then LOK="$REPO"    # ksef.sh: już na dysku i po kontroli sum
+  else
+    LOK=/var/cache/instksef-repo; rm -rf "$LOK"; mkdir -p "$LOK"; cp "$REPO"/*.deb "$REPO/Packages" "$LOK"/
+    if [ -f "$REPO/SHA256SUMS" ]; then
+      cp "$REPO/SHA256SUMS" "$LOK"/
+      ( cd "$LOK" && sha256sum -c --quiet SHA256SUMS ) \
+        || { echo "BŁĄD: sumy kontrolne pakietów się nie zgadzają (uszkodzony pendrive?)"; exit 1; }
+    fi
+  fi
+  echo "deb [trusted=yes] file:$LOK ./" > /tmp/instksef.list
+  APT=(-o Dir::Etc::sourcelist=/tmp/instksef.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
+       -o Dir::State::lists=/var/cache/instksef-lists)
+  mkdir -p /var/cache/instksef-lists/partial
+  apt-get "${APT[@]}" update -qq
+  if apt-get "${APT[@]}" install -s --no-install-recommends $BRAKUJE >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get "${APT[@]}" install -y --no-install-recommends $BRAKUJE
+  else
+    echo "  pakiety z pendrive'a nie pasują do tego systemu (nowszy Debian?) - próbuję z internetu"
+    z_internetu
+  fi
+  rm -rf /var/cache/instksef-repo /var/cache/instksef-lists /tmp/instksef.list
+else
+  echo "  z internetu (repozytoria systemu)"
+  z_internetu
+fi
+apt-get clean
+
+krok "Dysk na faktury"
+dyski_urz() { lsblk -nrspo NAME,TYPE "$1" 2>/dev/null | awk '$2=="disk"{print $1}'; }   # fizyczne dyski pod urządzeniem
+PENDRIVE="${INSTKSEF_PENDRIVE:-$(findmnt -nro SOURCE -T "$USB" 2>/dev/null || true)}"
+if [ -z "$DYSK" ] && [ "$TAK" = 0 ] && [ -t 0 ] && ! grep -q " $FAKTURY " /etc/fstab; then
+  # tylko dyski, z których nic nie jest używane: bez systemowego i bez pendrive'a instalacyjnego
+  WOLNE=()
+  while read -r D; do
+    [ -z "$(lsblk -nro MOUNTPOINTS "$D" | tr -d '[:space:]')" ] || continue
+    [ -z "$PENDRIVE" ] || ! dyski_urz "$PENDRIVE" | grep -qx "$D" || continue
+    CZESCI=$(lsblk -nrpo NAME,TYPE "$D" | awk '$2=="part"{print $1}')
+    for P in ${CZESCI:-$D}; do WOLNE+=("$P"); done
+  done < <(lsblk -bdnrpo NAME,TYPE,SIZE | awk '$2=="disk" && $3>=1000000000 && $1!~/zram|\/fd[0-9]|mmcblk[0-9]+boot/{print $1}')
+  if [ ${#WOLNE[@]} -gt 0 ]; then
+    echo "  Podłączony jest dodatkowy dysk. Faktury można trzymać na nim zamiast w pamięci systemowej:"
+    for i in "${!WOLNE[@]}"; do
+      echo "    $((i+1))) $(lsblk -dno PATH,SIZE,FSTYPE,LABEL "${WOLNE[$i]}" | tr -s ' ')  $(lsblk -dno MODEL "$(dyski_urz "${WOLNE[$i]}" | head -1)" | tr -s ' ')"
+    done
+    NR=$(pytaj "Numer (Enter = zostaw faktury w pamięci systemowej)" "")
+    if [[ "$NR" =~ ^[0-9]+$ ]] && [ "$NR" -ge 1 ] && [ "$NR" -le ${#WOLNE[@]} ]; then DYSK="${WOLNE[$((NR-1))]}"
+    elif [ -n "$NR" ]; then echo "  Nie ma takiego numeru - faktury zostają w pamięci systemowej"; fi
+  fi
+fi
+if [ -n "$DYSK" ]; then
+  [ -b "$DYSK" ] || { echo "  $DYSK nie jest urządzeniem blokowym"; exit 1; }
+  KORZEN=$(findmnt -no SOURCE / 2>/dev/null || true)
+  SYSDYSK=$(lsblk -no PKNAME "$KORZEN" 2>/dev/null | head -1 || true)
+  TENDYSK=$(lsblk -no PKNAME "$DYSK" 2>/dev/null | head -1 || true); TENDYSK=${TENDYSK:-$(basename "$DYSK")}
+  if [ "$DYSK" = "$KORZEN" ] || { [ -n "$SYSDYSK" ] && [ "$TENDYSK" = "$SYSDYSK" ]; }; then
+    echo "  $DYSK leży na dysku systemowym – wybierz dysk USB"; exit 1
+  fi
+  if findmnt -rno TARGET "$DYSK" 2>/dev/null | grep -qvx "$FAKTURY"; then
+    echo "  $DYSK jest zamontowany gdzie indziej ($(findmnt -rno TARGET "$DYSK" | tr '\n' ' ')) – odmontuj go"; exit 1
+  fi
+  if [ -n "$PENDRIVE" ] && dyski_urz "$PENDRIVE" | grep -qxF "$(dyski_urz "$DYSK" | head -1)"; then
+    echo "  To jest pendrive instalacyjny"; exit 1
+  fi
+  FS=$(blkid -o value -s TYPE "$DYSK" || true)
+  if [ "$FS" != ext4 ]; then
+    echo "  $DYSK ma system plików '${FS:-brak}'. Faktury wymagają ext4 (uprawnienia Unix)."
+    [ "$FORMATUJ" = 1 ] || [ "$TAK" = 0 ] || { echo "  Dodaj --formatuj, aby sformatować."; exit 1; }
+    echo "  FORMATOWANIE USUNIE WSZYSTKIE DANE z $DYSK ($(lsblk -no SIZE "$DYSK"), $(lsblk -no MODEL "$(lsblk -no PKNAME -p "$DYSK")" 2>/dev/null))."
+    if [ -t 0 ]; then read -r -p "  Wpisz FORMATUJ, aby potwierdzić: " P </dev/tty; else P=""; fi
+    [ "$P" = FORMATUJ ] || { echo "  Przerwano – dysk bez zmian."; exit 1; }
+    umount "$DYSK" 2>/dev/null || true
+    mkfs.ext4 -F -L ksef_odebrane "$DYSK"
+  fi
+  UUID=$(blkid -o value -s UUID "$DYSK")
+  if ! grep -q "UUID=$UUID" /etc/fstab; then
+    sed -i "\| $FAKTURY |d" /etc/fstab
+    # nofail: serwer wstanie bez dysku; usługa i tak nie zapisze na eMMC (RequiresMountsFor)
+    echo "UUID=$UUID $FAKTURY ext4 defaults,noatime,nofail,x-systemd.device-timeout=30s 0 2" >> /etc/fstab
+  fi
+  mkdir -p "$FAKTURY"
+  if ! mountpoint -q "$FAKTURY"; then
+    if [ -n "$(ls -A "$FAKTURY" 2>/dev/null)" ]; then   # istniejące faktury przenosimy na nowy dysk
+      T=/mnt/instksef-dysk; mkdir -p "$T"; mount "$DYSK" "$T"
+      cp -a "$FAKTURY"/. "$T"/ && echo "  skopiowano dotychczasowe faktury na $DYSK ($(du -sh "$FAKTURY" | cut -f1))"
+      umount "$T"; rmdir "$T"
+    fi
+    mount "$FAKTURY"
+  fi
+  echo "  $DYSK (UUID $UUID) zamontowany jako $FAKTURY"
+  mkdir -p /etc/systemd/system/ksef-harmonogram.service.d
+  printf '[Unit]\nRequiresMountsFor=%s\n' "$FAKTURY" > /etc/systemd/system/ksef-harmonogram.service.d/dysk-faktur.conf
+else
+  echo "  faktury w $FAKTURY na dysku systemowym"
+fi
+
+krok "Program ksef-app"
+KSEF_BEZ_APT=1 bash "$USB/ksef-app/deploy/install.sh"
+
+krok "Cockpit, Samba, dziennik systemowy"
+# eMMC i 2 GB RAM: dziennik ograniczony do 64 MB
+mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nSystemMaxUse=64M\nRuntimeMaxUse=32M\n' > /etc/systemd/journald.conf.d/ksef.conf
+sc restart systemd-journald || true
+sc enable --now cockpit.socket || true
+sc enable --now --no-block smbd || true
+
+if [ -z "$UZYTK" ]; then    # osoba, która uruchomiła instalator, albo jedyne zwykłe konto w systemie
+  UIDU="${SUDO_UID:-$(cat /proc/self/loginuid 2>/dev/null || echo 0)}"
+  KONTA=$(getent passwd | awk -F: '$3>=1000 && $3<60000 && $7!~/(nologin|false)$/{print $1}')
+  if [ "$UIDU" -ge 1000 ] && [ "$UIDU" -lt 60000 ]; then UZYTK=$(getent passwd "$UIDU" | cut -d: -f1)
+  elif [ "$(echo "$KONTA" | grep -c .)" = 1 ]; then UZYTK="$KONTA"; fi
+fi
+if [ -z "$UZYTK" ] && [ "$TAK" = 0 ] && [ -t 0 ]; then
+  UZYTK=$(pytaj "Konto, które dostanie dostęp do faktur (SMB) i do sudo konf_ksef (Enter = pomiń)" "")
+fi
+if [ -n "$UZYTK" ]; then
+  krok "Użytkownik $UZYTK"
+  if ! id "$UZYTK" >/dev/null 2>&1; then
+    if [ "$TAK" = 0 ] && [ "$(pytaj "Konto $UZYTK nie istnieje. Utworzyć? (t/n)" t)" = t ]; then
+      adduser --gecos "" "$UZYTK" </dev/tty
+    else echo "  brak konta $UZYTK – pomijam"; UZYTK=""; fi
+  fi
+  if [ -n "$UZYTK" ]; then
+    usermod -aG ksef-faktury,ksef-admin "$UZYTK"
+    echo "  $UZYTK: grupy ksef-faktury (folder faktur) i ksef-admin (sudo konf_ksef)"
+    if pdbedit -L 2>/dev/null | grep -q "^$UZYTK:"; then echo "  konto SMB już istnieje"
+    elif [ -t 0 ] && [ "$TAK" = 0 ]; then 
+      echo "  Ustal hasło do folderu faktur w Windows dla $UZYTK (wpisz dwa razy, znaki się nie pokazują):"
+      for _ in 1 2 3; do smbpasswd -a "$UZYTK" </dev/tty && break; echo "  Jeszcze raz:"; done
+      pdbedit -L 2>/dev/null | grep -q "^$UZYTK:" || echo "  Hasła nie ustawiono. Później jako root:  smbpasswd -a $UZYTK"
+    else echo "  hasło SMB ustawisz później:  sudo smbpasswd -a $UZYTK"; fi
+  fi
+fi
+
+krok "Usługa ksef-harmonogram"
+sc enable ksef-harmonogram || true
+FIRMA=$(python3 -c 'import json;print(1 if json.load(open("/opt/ksef-app/config.json")).get("firma_nip") else 0)' 2>/dev/null || echo 0)
+if [ "$START" = auto ] && [ "$FIRMA" = 1 ]; then sc --no-block restart ksef-harmonogram || true; echo "  uruchomiona"
+else echo "  włączona; wystartuje po dodaniu firmy i tokenu w oknie programu"; fi
+
+krok "Kontrola uprawnień"
+bash /opt/ksef-app/deploy/sprawdz_uprawnienia.sh || true
+
+KONIEC=1
+IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+cat <<TXT
+
+==================================================================
+ Gotowe. Log: $LOG
+ Cockpit:      https://${IP:-<IP>}:9090      (logowanie kontem systemowym)
+ Faktury SMB:  \\\\${IP:-<IP>}\\ksef_odebrane
+ Konfiguracja: Cockpit -> Free_ z numerem wersji, albo w terminalu: sudo konf_ksef   (firma, token, godziny, raporty)
+ Dokumentacja: /opt/ksef-app/WDROZENIE.md
+==================================================================
+TXT

@@ -1,0 +1,11 @@
+# Co 5 minut sprawdza, czy minął termin synchronizacji (także taki, który wypadł przy wyłączonym serwerze).
+[Unit]
+Description=KSeF - harmonogram synchronizacji
+
+[Timer]
+OnCalendar=*:0/5
+OnBootSec=2min
+Unit=ksef-backup@auto.service
+
+[Install]
+WantedBy=timers.target

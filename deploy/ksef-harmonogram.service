@@ -1,0 +1,33 @@
+# Usługa systemd: odbiór faktur z KSeF wg harmonogramu z /opt/ksef-app/config.json
+# Widoczna w Cockpit -> Usługi (Services), logi w Cockpit -> Dzienniki (Logs).
+[Unit]
+Description=KSeF - odbior faktur wg harmonogramu
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ksef
+Group=ksef
+SupplementaryGroups=ksef-faktury
+WorkingDirectory=/opt/ksef-app
+ExecStart=/usr/bin/python3 -u -B -E -s /opt/ksef-app/ksef_app.py harmonogram
+# nowe pliki: 640 / katalogi 750 – grupa ksef-faktury czyta archiwum, nie może go zmienić
+UMask=0027
+Restart=always
+RestartSec=30
+# ograniczenia: zapis tylko w danych, wynikach i folderze faktur (zmiana katalog_odebrane -> popraw ReadWritePaths)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/ksef-app/dane /opt/ksef-app/wyniki /srv/ksef_odebrane
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

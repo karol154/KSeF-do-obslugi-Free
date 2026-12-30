@@ -1,0 +1,24 @@
+{
+  "srodowisko": "prod",
+  "firma_nip": null,
+  "katalog_danych": "dane",
+  "katalog_odebrane": "/srv/ksef_odebrane",
+  "foldery": {
+    "zakup": "ODEBRANE_ZAKUP"
+  },
+  "pdf": true,
+  "csv": true,
+  "csv_separator": ";",
+  "csv_kodowanie": "utf-8",
+  "csv_kolumny_dodatkowe": false,
+  "csv_przecinek_dziesietny": true,
+  "csv_bom": true,
+  "strefa_czasowa": "Europe/Warsaw",
+  "harmonogram": {
+    "odbior": [
+      "09:00",
+      "15:00"
+    ]
+  },
+  "odbior_dni_wstecz": 30
+}

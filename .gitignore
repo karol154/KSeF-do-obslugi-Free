@@ -1,0 +1,10 @@
+__pycache__/
+# dane z pracy programu: tokeny, certyfikaty, faktury. Nigdy do repozytorium
+dane/
+wyniki/
+ksef_odebrane/
+*.key
+*.crt
+*.pem
+*.p12
+*.pfx

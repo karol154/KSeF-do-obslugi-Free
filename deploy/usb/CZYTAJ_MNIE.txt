@@ -1,0 +1,18 @@
+INSTALACJA KSeF, WERSJA FREE (Debian 13 amd64)
+====================================================================
+Tylko odbiór faktur zakupu z KSeF, jedna firma. Faktury trafiają do folderu ksef_odebrane.
+
+1. Zainstaluj czysty Debian 13 (netinst, bez środowiska graficznego; wystarczy "serwer SSH"
+   i "standardowe narzędzia systemowe").
+2. Pendrive FAT32 albo exFAT nazwij KSEF i skopiuj na niego plik ksef-darmowa.sh. Na serwerze wpisz:
+
+     su -c 'mount -L KSEF /mnt;sh /mnt/ksef-darmowa.sh'
+
+   Instalator pyta o dysk na faktury (tylko gdy jest podłączony dodatkowy) i o hasło do folderu w Windows.
+3. Po instalacji:
+     https://<IP>:9090        - Cockpit; w menu po lewej Free_ z numerem wersji: firma, token, godziny, raporty
+     \\<IP>\ksef_odebrane     - faktury w Windows
+
+Ponowne uruchomienie = aktualizacja programu: nie nadpisze ustawień, tokenu ani faktur.
+Gdy na serwerze jest pełna wersja programu, instalator najpierw zapyta, czy ją zastąpić.
+Log: /var/log/instksef.log

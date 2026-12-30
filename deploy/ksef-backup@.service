@@ -1,0 +1,24 @@
+# Synchronizacja folderu ksef_odebrane i jego przenoszenie. Instancje: auto (z timera, robi coś tylko po upływie terminu) oraz
+# synchronizuj-nas, synchronizuj-usb i przenies (przyciski w oknie KSeF).
+# Działa jako root, bo montuje dysk USB / NAS.
+[Unit]
+Description=KSeF - synchronizacja faktur (%i)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=|/var/lib/ksef-backup/synchronizacja.json
+ConditionPathExists=|/var/lib/ksef-backup/synchronizacja_usb.json
+ConditionPathExists=|/var/lib/ksef-backup/przeniesienie.json
+ConditionPathExists=|/var/lib/ksef-backup/przeniesienie_stan.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -u -B -E -s /opt/ksef-app/ksef/backup.py %i
+UMask=0077
+# w tle: nie przeszkadza w odbiorze faktur
+Nice=15
+IOSchedulingClass=idle
+TimeoutStopSec=60
+KillMode=mixed
+# timer sprawdza termin co 5 minut; bez tego dziennik zapełniłyby wpisy o starcie i końcu
+LogLevelMax=notice
+SyslogLevel=notice

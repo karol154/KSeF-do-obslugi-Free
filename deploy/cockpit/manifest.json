@@ -1,0 +1,11 @@
+{
+    "version": 0,
+    "requires": { "cockpit": "239" },
+    "menu": {
+        "index": {
+            "label": "Free_2i",
+            "order": 5,
+            "keywords": [{ "matches": ["ksef", "free", "faktury", "token", "nip", "firma", "raport"] }]
+        }
+    }
+}
