@@ -28,7 +28,7 @@ def A(akcja, **kw): return okno.obsluz(konf_ksef, {"akcja": akcja, **kw})
 
 
 a, b, c = (nipmod.losowy_nip() for _ in range(3))
-r = A("stan"); sprawdz("stan pustej instalacji, ta sama nazwa w oknie i w menu Cockpita", r["ok"] and r["stan"]["firma"] is None and r["stan"]["inne_firmy"] == [] and r["stan"]["wersja"] == konf_ksef.NAZWA == json.load(open(os.path.join(KAT, "deploy/cockpit/manifest.json")))["menu"]["index"]["label"], r)
+r = A("stan"); sprawdz("stan pustej instalacji, wersja w oknie, a w menu Cockpita nazwa KSeF", r["ok"] and r["stan"]["firma"] is None and r["stan"]["inne_firmy"] == [] and r["stan"]["wersja"] == konf_ksef.NAZWA and json.load(open(os.path.join(KAT, "deploy/cockpit/manifest.json")))["menu"]["index"]["label"] == "KSeF", r)
 sprawdz("nieznana akcja", not A("rm")["ok"]); sprawdz("żądanie nie-obiekt", not okno.obsluz(konf_ksef, [1])["ok"])
 sprawdz("zły NIP odrzucony", not A("firma_zapisz", nip="123", nazwa="X")["ok"])
 sprawdz("NIP ze ścieżką odrzucony", not A("firma_usun", nip="../../etc")["ok"]); sprawdz("odbiór bez firmy: czytelny błąd", "dodaj firmę" in A("teraz")["blad"])

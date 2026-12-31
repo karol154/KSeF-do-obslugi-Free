@@ -1,4 +1,4 @@
-# KSeF do obsługi (Free_2i)
+# KSeF do obsługi (Free_2k)
 
 Darmowy program, który sam odbiera z KSeF faktury zakupu Twojej firmy, ostrzega przed podejrzanymi i robi raporty Excel.
 Działa na małym komputerze z Debianem albo w maszynie wirtualnej na Proxmoxie, a obsługujesz go w przeglądarce.
@@ -43,7 +43,7 @@ git clone https://github.com/karol154/KSeF-do-obslugi-Free.git ksef-app
 sudo bash ksef-app/deploy/install.sh
 ```
 
-Potem w przeglądarce otwórz `https://ADRES-IP:9090`, wybierz w menu **Free_2i** i w dziale **Firma i token**
+Potem w przeglądarce otwórz `https://ADRES-IP:9090`, wybierz w menu **KSeF** i w dziale **Firma i token**
 wpisz NIP oraz certyfikat albo token z KSeF. Konta, uprawnienia, folder w Windows i wszystkie ustawienia opisuje [WDROZENIE.md](WDROZENIE.md).
 
 ### Proxmox

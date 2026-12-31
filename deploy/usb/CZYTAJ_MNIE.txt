@@ -10,7 +10,7 @@ Tylko odbiór faktur zakupu z KSeF, jedna firma. Faktury trafiają do folderu ks
 
    Instalator pyta o dysk na faktury (tylko gdy jest podłączony dodatkowy) i o hasło do folderu w Windows.
 3. Po instalacji:
-     https://<IP>:9090        - Cockpit; w menu po lewej Free_ z numerem wersji: firma, token, godziny, raporty
+     https://<IP>:9090        - Cockpit; w menu po lewej KSeF: firma, token, godziny, raporty
      \\<IP>\ksef_odebrane     - faktury w Windows
 
 Ponowne uruchomienie = aktualizacja programu: nie nadpisze ustawień, tokenu ani faktur.

@@ -3,7 +3,7 @@
     "requires": { "cockpit": "239" },
     "menu": {
         "index": {
-            "label": "Free_2i",
+            "label": "KSeF",
             "order": 5,
             "keywords": [{ "matches": ["ksef", "free", "faktury", "token", "nip", "firma", "raport"] }]
         }

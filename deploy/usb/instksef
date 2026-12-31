@@ -247,7 +247,7 @@ cat <<TXT
  Gotowe. Log: $LOG
  Cockpit:      https://${IP:-<IP>}:9090      (logowanie kontem systemowym)
  Faktury SMB:  \\\\${IP:-<IP>}\\ksef_odebrane
- Konfiguracja: Cockpit -> Free_ z numerem wersji, albo w terminalu: sudo konf_ksef   (firma, token, godziny, raporty)
+ Konfiguracja: Cockpit -> KSeF, albo w terminalu: sudo konf_ksef   (firma, token, godziny, raporty)
  Dokumentacja: /opt/ksef-app/WDROZENIE.md
 ==================================================================
 TXT

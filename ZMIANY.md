@@ -4,6 +4,10 @@ Najnowsza wersja u góry. W oknie wersje nazywają się Free_1w, Free_1x… W na
 Darmowa, bo po niej numer rozpoznają starsze wersje programu. Numer jest też w `ksef/__init__.py`
 (`__version__`), a nową wersję wydaje `deploy/wydaj.sh`. Pełna wersja programu ma osobną numerację (8, 9…).
 
+## Darmowa 2k (2026-12-31)
+- W menu Cockpita po lewej program nazywa się teraz KSeF, bez numeru wersji. Numer wersji jest nadal u góry okna.
+- Poza nazwą w menu program działa tak samo jak Free_2i. Numer 2j jest pominięty.
+
 ## Darmowa 2i (2026-12-30)
 - Program nazywa się teraz Free_ i numer wersji, np. Free_2i. Tak jest w oknie, w menu Cockpita po lewej, w komunikatach, w e-mailu próbnym i w PDF.
 - Raport Excel ma nową zakładkę Biała lista VAT. Program sprawdza w Wykazie podatników VAT Ministerstwa Finansów każdego sprzedawcę z faktur z okresu raportu: czy jest czynnym podatnikiem VAT i czy rachunek z faktury jest w wykazie przy tej firmie.

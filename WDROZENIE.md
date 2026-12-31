@@ -67,7 +67,7 @@ sudo ksef-wersja free-1 --ustawienia      # razem z godzinami, CSV i PDF z tamte
 ### 4a. Pierwsze uruchomienie
 1. W Aplikacji Podatnika KSeF wygeneruj token z prawem **przeglądania faktur** (prawo do wystawiania nie jest potrzebne) albo
    certyfikat z przeznaczeniem **Uwierzytelnienie w systemie KSeF** (punkt 4a-1).
-2. Otwórz `https://<IP>:9090` → **Free_** z numerem wersji → **Firma i token**: wpisz NIP i nazwę, potem token albo certyfikat. Program od razu sprawdza logowanie.
+2. Otwórz `https://<IP>:9090` → **KSeF** → **Firma i token**: wpisz NIP i nazwę, potem token albo certyfikat. Program od razu sprawdza logowanie.
 3. W dziale Start naciśnij **Odbierz teraz**. Dalej odbiera usługa o godzinach z działu Godziny i środowisko (domyślnie 9:00 i 15:00).
 
 Pierwszy odbiór sięga 30 dni wstecz (`odbior_dni_wstecz` w `config.json`). Kolejne zaczynają tam, gdzie skończył się poprzedni.

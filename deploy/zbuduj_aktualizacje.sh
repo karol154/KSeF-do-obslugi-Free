@@ -34,7 +34,7 @@ if ! KSEF_BEZ_APT=1 bash "$T/ksef-app/deploy/install.sh" > /var/log/ksef-aktuali
   [ ! -x /usr/local/sbin/ksef-wersja ] || echo "Zapisane poprzednie wersje pokaże:  sudo ksef-wersja"; exit 1
 fi
 bash /opt/ksef-app/deploy/sprawdz_uprawnienia.sh | grep -E "BŁĄD|WYNIK" || true
-echo; echo "GOTOWE. Działa $WERSJA. Odśwież Cockpit w przeglądarce (F5) i wybierz $WERSJA w menu po lewej."
+echo; echo "GOTOWE. Działa $WERSJA. Odśwież Cockpit w przeglądarce (F5) i wybierz KSeF w menu po lewej."
 echo "Powrót do poprzedniej wersji: sudo ksef-wersja   (samo polecenie pokazuje listę)"
 exit 0
 #DANE

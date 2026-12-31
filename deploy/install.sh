@@ -153,6 +153,6 @@ cat <<TXT
 Gotowe. Dalsze kroki (szczegóły w $APP/WDROZENIE.md):
   1) Dostęp do faktur (SMB):  usermod -aG ksef-faktury <uzytkownik> && smbpasswd -a <uzytkownik>
   2) Konfigurator bez pełnego sudo:  usermod -aG ksef-admin <uzytkownik>   (potem: konf_ksef)
-  3) Konfiguracja:  Cockpit https://<IP>:9090 -> Free_ z numerem wersji, albo w terminalu: sudo konf_ksef   (firma, token, godziny, raport Excel)
+  3) Konfiguracja:  Cockpit https://<IP>:9090 -> KSeF, albo w terminalu: sudo konf_ksef   (firma, token, godziny, raport Excel)
   4) Start:         systemctl enable --now ksef-harmonogram
 TXT

@@ -2,8 +2,8 @@
 # Wydanie nowej wersji Free: testy, a potem pliki do instalacji i aktualizacji. Przed uruchomieniem:
 #   1) zmień __version__ w ksef/__init__.py na następny: "Darmowa 1", "Darmowa 1a", "Darmowa 1b" ... (albo "Darmowa 2"),
 #   2) dopisz na górze ZMIANY.md:  ## Darmowa 1a (RRRR-MM-DD)  i punkty "- ..." zrozumiałe dla użytkownika.
-#   3) wpisz tę samą nazwę, np. Free_1a, w deploy/cockpit/manifest.json (menu Cockpita; pilnuje tego tests/test_okno.py).
-#      W __version__ i ZMIANY.md zostaje słowo Darmowa (rozpoznają je starsze wersje), a użytkownik widzi wszędzie Free_1a.
+# W menu Cockpita jest zawsze nazwa KSeF, bez numeru (deploy/cockpit/manifest.json; pilnuje tego tests/test_okno.py).
+# W __version__ i ZMIANY.md zostaje słowo Darmowa (rozpoznają je starsze wersje), a użytkownik widzi w oknie Free_1a.
 #   bash deploy/wydaj.sh KATALOG PAKIETY
 #     KATALOG = folder ksef/darmowa projektu; tylko tu powstają pliki, pełna wersja programu zostaje nietknięta
 #     PAKIETY = katalog z pakietami Debiana dla instalatora (ksef/usb-instksef/pakiety), tylko do odczytu
