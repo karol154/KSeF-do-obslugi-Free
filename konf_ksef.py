@@ -848,14 +848,14 @@ def _biala_lista(cfg, faktury) -> dict:
 
 
 def zrob_raport(cfg, okres: str | None, plik: str | None = None, excel: str | None = None) -> tuple[str, dict]:
-    """excel: wersja raportu, czyli zestaw zakładek (Excel_1, Excel_2, Excel_3 albo zestawy.FILTR). Czytane są tylko faktury potrzebne w tych zakładkach."""
+    """excel: wersja raportu, czyli zestaw zakładek (Excel_1, Excel_2, Excel_3). Czytane są tylko faktury potrzebne w tych zakładkach."""
     okres, ust = analizy.okres_poprawny(okres), raport_zestawy(cfg)
     zakladki = zestawy.zakladki(ust, excel)
     dane = _dane_raportu(cfg, okres, stawki=bool({"Odebrane", "Stawki VAT"} & set(zakladki)))
     calosc = None
-    if {antyscam.TYTUL, "Przelewy"} & set(zakladki):
+    if {"Zestawienie", antyscam.TYTUL, "Przelewy"} & set(zakladki):
         calosc = _dane_raportu(cfg, None, do_filtra=True)
-        dane.update(historia=calosc["odebrane"], historia_uwaga=raport.uwagi(calosc), filtr_od=calosc["filtr_od"])
+        dane.update(historia=calosc["odebrane"], filtr_od=calosc["filtr_od"])
     if arkusze.Z_ARCHIWUM & set(zakladki):
         pelne = dane if not okres else calosc if calosc and not calosc["starsze"] else _dane_raportu(cfg, None)
         dane["archiwum"] = pelne["odebrane"]

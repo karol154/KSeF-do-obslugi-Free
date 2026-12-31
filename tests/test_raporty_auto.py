@@ -78,7 +78,7 @@ stara = konf_ksef.odszyfruj(kop, "TajneHaslo123"); stara.pop("raporty_harmonogra
 
 # lista najnowszych
 czysto(); TERAZ[0] = dt.datetime(2027, 2, 1, 12, 5); r = A("raport_excel", okres="2026-12-27..2026-12-27", excel="Excel_1"); sprawdz("po pobraniu widać okres i plik na liście", "okres: 2026-12-27." in r["info"] and r["stan"]["raporty"]["pliki"] == [{"nazwa": "raport_KSeF_Excel_1_2026-12-27_2026-12-27_20270201_1205.xlsx", "okres": "2026-12-27..2026-12-27", "czas": "2027-02-01 12:05"}], r.get("info"))
-TERAZ[0] = dt.datetime(2027, 2, 1, 12, 6); A("wykaz_csv", okres=None); TERAZ[0] = dt.datetime(2027, 2, 1, 12, 4); A("raport_excel", okres="2026", excel="Anty-scam")
+TERAZ[0] = dt.datetime(2027, 2, 1, 12, 6); A("wykaz_csv", okres=None); TERAZ[0] = dt.datetime(2027, 2, 1, 12, 4); open(os.path.join(RAP, "raport_KSeF_Anty-scam_2026_20270201_1204.xlsx"), "w").write("x")
 for n in ("raport_KSeF_2026-12_20261221_0900.xlsx", "moj.xlsx", "~$otwarty.xlsx", ".ukryty.xlsx", "x.xlsx.tmp", "notatki.txt", "raport_KSeF_Excel_1_2026-12_20269999_0000.xlsx"): open(os.path.join(RAP, n), "w").write("x")
 os.utime(os.path.join(RAP, "moj.xlsx"), (1780000000,) * 2); os.utime(os.path.join(RAP, "raport_KSeF_Excel_1_2026-12_20269999_0000.xlsx"), (1770000000,) * 2); os.symlink("/etc/passwd", os.path.join(RAP, "link.xlsx")); os.mkdir(os.path.join(RAP, "folder.xlsx"))
 l = stan()["pliki"]; sprawdz("od najnowszego, z okresem, bez obcych plików", [(x["nazwa"][:22], x["okres"], x["czas"][:10]) for x in l] == [("wykaz_faktur_KSeF_wszy", "wszystko", "2027-02-01"), ("raport_KSeF_Excel_1_20", "2026-12-27..2026-12-27", "2027-02-01"), ("raport_KSeF_Anty-scam_", "2026", "2027-02-01"),

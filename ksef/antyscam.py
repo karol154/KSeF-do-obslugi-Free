@@ -30,7 +30,7 @@ import statistics
 import unicodedata
 from decimal import Decimal
 
-from openpyxl.styles import Alignment, PatternFill
+from openpyxl.styles import Alignment, Border, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from . import analizy
@@ -64,7 +64,15 @@ OKRES = re.compile(rf"\b(?:0?[1-9]|1[0-2]) 20\d\d\b|\b20\d\d (?:0?[1-9]|1[0-2])\
 STRONA = re.compile(r"(?:https?://|www\.)\S+", re.I)
 OGOLNE = {"usluga", "uslugi", "towar", "towary", "oplata", "sprzedaz", "faktura", "inne", "rozne", "zgodnie z umowa", "wg umowy", "wedlug umowy", "zgodnie z zamowieniem",
           "wg zamowienia", "usluga zgodnie z umowa", "uslugi zgodnie z umowa"}
-UWAGA = PatternFill("solid", fgColor="FFF2CC")
+UWAGA = PatternFill("solid", fgColor="FFF2CC")          # kryterium, które zadziałało, w zakładce Anty-scam
+POZYCJA = PatternFill("solid", fgColor="FFF0DA")        # cała pozycja z ostrzeżeniem w Zestawieniu i Przelewach: jeden kolor dla każdego kryterium
+KRESKA = Border(bottom=Side(style="thin", color="FFFFFF"))
+
+
+def zaznacz(ws, wiersz: int, kolumny: int):
+    """Cała pozycja na pomarańczowo; biała kreska oddziela sąsiednie."""
+    for kol in range(1, kolumny + 1):
+        ws.cell(wiersz, kol).fill, ws.cell(wiersz, kol).border = POZYCJA, KRESKA
 KOLUMNY = [*((n, None, 12) for n in KRYTERIA.values()), ("Powód", None, 62), ("Numer faktury", None, 28), ("Dostawca", None, 34), ("NIP", None, 14),
            ("Pierwsza faktura z tym NIP", DATA, 15), ("Data wpływu do KSeF", DATA, 13), ("Kwota brutto", KWOTA, 15), ("Waluta", None, 9),
            ("Termin płatności", DATA, 13), ("Status", None, 13), ("Rachunek bankowy na fakturze", None, 34), ("Numer KSeF", None, 38)]
@@ -368,18 +376,20 @@ def uwaga_poczatek(faktury, dzis: dt.date) -> str:
     return f"Program ma faktury dopiero od {od}, więc stali dostawcy też są pokazani jako nowe firmy, a zmianę NIP i konta widać tylko od tego dnia."
 
 
-def arkusz(wb, faktury, opis: str, dzis: dt.date, filtr: dict | None = None, nieczytelne: str = ""):
-    """faktury: po filtruj(). Lista nie zależy od okresu raportu, bo zapłacić można i starszą fakturę."""
+def arkusz(wb, faktury, z_okresu, opis: str, dzis: dt.date, filtr: dict | None = None, uwagi: str = ""):
+    """faktury: po filtruj(), do porównań z całego okresu filtra. Na liście są tylko te z okresu raportu, czyli z_okresu (od 2n)."""
     ws, filtr = wb.create_sheet(TYTUL), filtr or FILTR
-    lista, od = do_sprawdzenia(faktury), poczatek(filtr.get("okres", 0), dzis)
-    zakres = f"Niezapłacone faktury przyjęte w KSeF od {od}" if od else "Wszystkie niezapłacone faktury z programu"
+    od, numery = poczatek(filtr.get("okres", 0), dzis), {f["numer_ksef"] for f in z_okresu}
+    lista = do_sprawdzenia(f for f in faktury if f["numer_ksef"] in numery)
+    starsze = sum(f["do_zaplacenia"] and starsza(f["numer_ksef"], od) for f in z_okresu)
     uwaga, ile = uwaga_poczatek(faktury, dzis), liczby(lista)
     analizy._tytul(ws, "Anty-scam: faktury do sprawdzenia przed przelewem", [
-        f"{opis} Stan na {dzis}. {zakres}, bez względu na okres raportu.{' Starszych filtr nie sprawdza.' if od else ''}",
+        f"{opis} Stan na {dzis}. Niezapłacone faktury z okresu raportu, porównane z wcześniejszymi.",
         "Ostrzeżenie nie znaczy, że faktura jest fałszywa. Zadzwoń do dostawcy na numer, który już znasz, nie na numer z faktury.",
         "Filtr ustawia się w oknie programu, dział Anty-scam. Sprawdzoną fakturę oznacza się na liście w dziale Faktury i raport i wtedy stąd znika.",
         *([uwaga] if uwaga and filtr["nowe"] else []),
-        *([f"UWAGA: {nieczytelne}"] if nieczytelne else []),
+        *([f"UWAGA: filtr sprawdza faktury przyjęte w KSeF od {od}. Starszych, niezapłaconych i niesprawdzonych w tym raporcie: {starsze}."] if starsze else []),
+        *([f"UWAGA: {uwagi}"] if uwagi else []),
         f"Do sprawdzenia: {len(lista)}. " + ", ".join(f"{n[0].lower() + n[1:]}: {ile[k] if filtr[k] else 'wyłączone'}" for k, n in KRYTERIA.items()) + "."])
     analizy._szerokosci(ws, *(k[2] for k in KOLUMNY))
     ws.sheet_view.showGridLines = False

@@ -390,6 +390,18 @@ function czescWysylania() {
         const kd = el("select", { onchange: () => pokaz() }, opcje(Object.entries(R.kiedy), o.kiedy)), odRazu = kd.querySelector("[value=od_razu]");
         const g = el("input", { type: "time", required: true, value: o.godzina }), t = el("select", {}, opcje(DNI.map((d, i) => [i + 1, d]), o.dzien_tygodnia));
         const m = el("input", { type: "number", min: 1, max: 28, required: true, value: o.dzien_miesiaca });
+        /* ten sam wybór co u góry, ale okresy liczą się od dnia raportu, bo raport wychodzi co dzień, tydzień albo miesiąc */
+        let wybrany = !!stary && o.co !== "faktury";            /* okres podpowiadany do częstotliwości, dopóki ktoś go nie wybierze */
+        const ok = el("select", { onchange: () => { wybrany = true; pokaz(); } }, opcje(["biezacy", "poprzedni", "dzis", "wczoraj", "7", "dni", "rok", "wszystko"].map(x => [x, R.okresy[x]]), o.okres || "biezacy"));
+        const data = (v, nazwa) => el("input", { type: "date", value: v, required: true, pattern: "\\d{4}-\\d{2}-\\d{2}", placeholder: "RRRR-MM-DD", class: "krotkie", "aria-label": nazwa });
+        const od = data(o.okres_od || `${S.miesiac}-01`, "Okres od dnia"), dod = data(o.okres_do || S.nastepne.czas_serwera.slice(0, 10), "Okres do dnia"), dni = el("span", { class: "rzad" }, "od", od, "do", dod);
+        const fO = pole("Okres raportu", ok);
+        const poprawny = () => {
+            const uzyte = !fO.hidden && ok.value === "dni";
+            dod.setCustomValidity(uzyte && od.value && dod.value && od.value > dod.value ? "Data końcowa jest wcześniejsza niż początkowa." : "");
+            return !uzyte || od.reportValidity() && dod.reportValidity();
+        };
+        dod.addEventListener("input", () => dod.setCustomValidity("")); od.addEventListener("input", () => dod.setCustomValidity(""));
         const fT = pole("Dzień tygodnia", t), fM = pole("Dzień miesiąca (1–28)", m), fG = pole("Godzina", g), opis = el("p", { class: "cichy maly" });
         const pokaz = () => {
             const c = Z.wartosc().co, faktury = c === "faktury";
@@ -397,32 +409,40 @@ function czescWysylania() {
             if (!faktury && kd.value === "od_razu") kd.value = "codziennie";
             const k = kd.value;
             fT.hidden = k !== "co_tydzien"; fM.hidden = k !== "co_miesiac"; fG.hidden = k === "nie" || k === "od_razu";
-            opis.textContent = k === "nie" ? "Nic nie wychodzi samo. Wyślesz przyciskiem Wyślij teraz."
+            if (!wybrany) ok.value = k === "co_miesiac" ? "poprzedni" : "biezacy";
+            const zakres = ok.value;
+            fO.hidden = faktury; dni.hidden = faktury || zakres !== "dni"; od.disabled = dod.disabled = dni.hidden;
+            opis.textContent = faktury && k === "nie" ? "Nic nie wychodzi samo. Wyślesz przyciskiem Wyślij teraz."
                 : k === "od_razu" ? "E-mail wychodzi do kilku minut po tym, jak program pobierze fakturę z KSeF."
                 : faktury ? "W jednym e-mailu przyjdą wszystkie faktury, które przybyły od poprzedniego. Gdy nic nie przybyło, e-mail nie wychodzi."
-                : (k === "co_miesiac" ? "Raport obejmuje cały poprzedni miesiąc." : "Raport obejmuje bieżący miesiąc, a pierwszego dnia miesiąca cały poprzedni.")
-                    + (c === "raport_faktury" ? " Każda faktura przychodzi tylko raz, z pierwszym raportem po jej odebraniu." : "");
+                : { biezacy: "Raport obejmuje bieżący miesiąc, a pierwszego dnia miesiąca cały poprzedni.", poprzedni: "Raport obejmuje cały poprzedni miesiąc.",
+                    dzis: "Raport obejmuje tylko dzień wysłania, do tej godziny.", wczoraj: "Raport obejmuje tylko dzień przed wysłaniem.", 7: "Raport obejmuje siedem pełnych dni przed dniem wysłania.",
+                    dni: "Raport obejmuje zawsze te same dni.", rok: "Raport obejmuje bieżący rok, a 1 stycznia cały poprzedni.", wszystko: "Raport obejmuje wszystkie faktury, które są w programie." }[zakres]
+                    + (k === "nie" ? " Nic nie wychodzi samo. Wyślesz przyciskiem Wyślij teraz."
+                        : (zakres === "wszystko" || zakres === "dni" ? "" : " Faktury, które przyjdą po raporcie, a należą do jego okresu, dostaną dodatkowy raport.")
+                            + (c === "raport_faktury" ? " Każda faktura z okresu przychodzi tylko raz, z pierwszym raportem po jej odebraniu." : ""));
         };
         pokaz();
-        return okno(stary ? "Zmień odbiorcę" : "Nowy odbiorca", [pole("Adres e-mail odbiorcy", mail), Z.pola, pole("Kiedy wysyłać", kd), fT, fM, fG, opis],
-        { zapis: stary ? "Zapisz" : "Dodaj", zapisz: (form, przy) => zrobTu({ akcja: "rozsylka_zapisz", odbiorca: { id: stary?.id, adres: mail.value, odebrane: true, kiedy: kd.value,
+        return okno(stary ? "Zmień odbiorcę" : "Nowy odbiorca", [pole("Adres e-mail odbiorcy", mail), Z.pola, pole("Kiedy wysyłać", kd), fT, fM, fG, fO, dni, opis],
+        { zapis: stary ? "Zapisz" : "Dodaj", zapisz: (form, przy) => poprawny() && zrobTu({ akcja: "rozsylka_zapisz", odbiorca: { id: stary?.id, adres: mail.value, odebrane: true, kiedy: kd.value,
+            okres: ok.value, okres_od: ok.value === "dni" ? od.value : "", okres_do: ok.value === "dni" ? dod.value : "",
             godzina: g.value, dzien_tygodnia: t.value, dzien_miesiaca: m.value, ...Z.wartosc() } }, { przy }) });
     }
     function oknoWyslij(o) {
-        const faktury = o.co === "faktury", Z = wyborOkresu("Okres"), zOkresu = pole("Okres", el("div", { class: "rzad" }, Z.pola));
+        const faktury = o.co === "faktury", Z = wyborOkresu("Okres", undefined, faktury ? [] : [["odb", `Jak u odbiorcy (${opisOkresu(o.okres_teraz)})`]], faktury ? "mies" : "odb"), zOkresu = pole("Okres", el("div", { class: "rzad" }, Z.pola));
         const tryb = el("select", { onchange: () => pokaz() }, opcje([["nowe", `Jeszcze niewysłane (${o.czeka})`], ["okres", "Wszystkie z okresu"]], o.czeka ? "nowe" : "okres"));
         const nowe = () => faktury && tryb.value === "nowe", pokaz = () => { zOkresu.hidden = nowe(); };
         pokaz();
         return okno("Wyślij teraz", [el("p", { class: "lamany" }, `Do: ${o.adres}. ${co(o)}.`), faktury && pole("Które faktury", tryb), zOkresu],
-            { zapis: "Wyślij", zapisz: (form, przy) => (nowe() || Z.poprawny()) && zrobTu({ akcja: "rozsylka_teraz", id: o.id, nowe: nowe(), okres: nowe() ? null : Z.okres() }, { przy }) });
+            { zapis: "Wyślij", zapisz: (form, przy) => (nowe() || Z.poprawny()) && zrobTu({ akcja: "rozsylka_teraz", id: o.id, nowe: nowe(), okres: nowe() ? null : Z.okres(), okres_odbiorcy: Z.rodzaj() === "odb" }, { przy }) });
     }
     const lista = [el("div", { class: "rzad miedzy" }, el("h3", {}, "Odbiorcy"), P.ustawienia && przycisk("Dodaj odbiorcę", () => oknoOdbiorcy(), R.odbiorcy.length ? "" : "glowny")),
-        el("p", {}, "Każdemu odbiorcy ustawiasz osobno, co dostaje (raport, faktury albo jedno i drugie), którą wersję raportu, w jakich plikach i kiedy."),
+        el("p", {}, "Każdemu odbiorcy ustawiasz osobno, co dostaje (raport, faktury albo jedno i drugie), którą wersję raportu i za jaki okres, w jakich plikach i kiedy."),
         R.odbiorcy.length > 0 && el("div", { class: "przewijane" }, el("table", {}, el("thead", {}, el("tr", {}, ["Odbiorca", "Co dostaje", "Kiedy", ""].map(x => el("th", {}, x)))),
             el("tbody", {}, R.odbiorcy.map(o => el("tr", {},
                 el("td", {}, el("strong", { class: "lamany" }, o.adres), o.blad && el("div", { class: "pas uwaga lamany" }, `Nie wyszło. ${o.blad}`)),
-                el("td", {}, co(o)),
-                el("td", {}, termin(o), o.nastepny && el("div", { class: "cichy maly" }, S.usluga !== "działa" ? "usługa nie działa" : S.odbior.pierwszy ? "zacznie po pierwszym odbiorze faktur" : `następny ${o.nastepny}`),
+                el("td", {}, co(o), o.co !== "faktury" && el("div", { class: "cichy maly" }, `okres: ${o.okres === "dni" ? `${o.okres_od} do ${o.okres_do}` : R.okresy[o.okres].toLowerCase()}`)),
+                el("td", {}, termin(o), o.nastepny && el("div", { class: "cichy maly" }, S.usluga !== "działa" ? "usługa nie działa" : S.odbior.pierwszy ? "zacznie po pierwszym odbiorze faktur" : `następny ${o.nastepny}${o.co === "faktury" ? "" : `, ${opisOkresu(o.nastepny_okres)}`}`),
                     o.wyslano && el("div", { class: "cichy maly" }, `ostatnio ${o.wyslano}${o.ile ? ", " + odmiana(o.ile, "faktura", "faktury", "faktur") : ""}`), o.czeka > 0 && el("div", { class: "cichy maly" }, `czeka: ${odmiana(o.czeka, "faktura", "faktury", "faktur")}`)),
                 el("td", {}, el("div", { class: "rzad" }, P.ustawienia && przycisk("Wyślij teraz", () => oknoWyslij(o)), P.ustawienia && przycisk("Zmień", () => oknoOdbiorcy(o)),
                     przycisk("Usuń", async e => {
@@ -461,7 +481,7 @@ POMOC.faktury = [
         ["Zakładki w raporcie Excel", "Kliknięcie tego napisu rozwija tabelę z ptaszkami. Każda kolumna to jedna wersja raportu. W każdej musi być zaznaczona co najmniej jedna zakładka."],
         ["Zapisz zakładki", "Zapisuje ptaszki we wszystkich trzech wersjach. Od tej chwili dotyczą też raportów wysyłanych e-mailem. Pobierz raport Excel i Wyślij e-mailem same zapisują zmiany."],
         ["Zestawienie", "Jeden wiersz na fakturę, z dostawcą, kategorią kosztu, kwotami, terminem i statusem. Pod spodem sumy według kategorii i statusu."],
-        ["Anty-scam", "Faktury, które znalazł filtr Anty-scam, z powodem przy każdej. Bez tych, które wystawca oznaczył jako opłacone, i bez sprawdzonych. Obejmuje okres ustawiony w filtrze, a nie okres raportu."],
+        ["Anty-scam", "Faktury, które znalazł filtr Anty-scam, z powodem przy każdej. Bez tych, które wystawca oznaczył jako opłacone, i bez sprawdzonych. Tylko faktury z wybranego okresu raportu. Z wcześniejszymi program je porównuje, ale ich tu nie pokazuje."],
         ["Biała lista VAT", "Program pyta Wykaz podatników VAT Ministerstwa Finansów o sprzedawców z faktur z okresu raportu. Widać, czy firma jest dziś czynnym podatnikiem VAT i czy rachunek z faktury jest w wykazie przy tej firmie. UWAGA: wyjaśnij to przed przelewem. NIE SPRAWDZONO: serwis nie odpowiedział, pobierz raport później. Rachunków zagranicznych i rachunków faktora program nie ocenia. Wysyła tylko NIP sprzedawcy, a czasem też jego rachunek z faktury. Odpowiedzi pamięta do końca dnia."],
         ["Podsumowanie", "Liczba faktur, sumy w PLN i według walut, kwoty po terminie i na najbliższe 7 dni."],
         ["Odebrane", "Pełny wykaz: daty, kwoty według stawek VAT, przeliczenie na PLN, forma płatności i rachunek. Pod spodem sumy."],
@@ -492,10 +512,12 @@ POMOC.faktury = [
         ["XML", "Oryginalny plik faktury z KSeF, np. do wczytania w programie księgowym."],
         ["CSV", "Pozycje faktury w tabeli, do Excela. Separator i kodowanie ustawiasz w dziale CSV i PDF."],
         ["Kiedy wysyłać", "Codziennie, co tydzień, co miesiąc albo tylko ręcznie. Same faktury mogą też wychodzić od razu po odebraniu (do kilku minut). Usługa musi działać."],
-        ["Jaki okres ma raport", "Wysyłany co miesiąc obejmuje cały poprzedni miesiąc. Codzienny i tygodniowy obejmuje bieżący miesiąc, a pierwszego dnia miesiąca cały poprzedni. Gdy do zakończonego miesiąca doszły faktury po ostatnim raporcie, przychodzi też raport za tamten miesiąc."],
+        ["Okres raportu", "Z jakich dni ten odbiorca dostaje raport, niezależnie od okresu u góry i od innych odbiorców. Bieżący miesiąc pierwszego dnia miesiąca obejmuje cały poprzedni, a bieżący rok 1 stycznia cały poprzedni rok. Liczy się data przyjęcia faktury w KSeF."],
+        ["Od dnia do dnia", "Stały okres, np. cały kwartał. Raport obejmuje te same dni za każdym razem, dopóki ich nie zmienisz."],
+        ["Dodatkowy raport", "Gdy faktura przyszła po raporcie, a należy do jego okresu, który już się skończył, przychodzi też raport za tamte dni albo miesiąc. Nie dotyczy to stałego okresu i wszystkich faktur, bo tam obejmie ją następny raport."],
         ["Które faktury", "Każda faktura wychodzi do odbiorcy sama tylko raz. Gdy ktoś dostaje same faktury, a nic nowego nie przybyło, e-mail nie wychodzi. Raport wychodzi zawsze."],
-        ["Wyślij teraz", "Wysyła od razu. Przy raporcie wybierasz okres. Przy samych fakturach wybierasz te, których odbiorca jeszcze nie dostał, albo wszystkie z okresu, także sprzed dodania odbiorcy."],
-        ["Zmień", "Zmienia adres, zawartość, pliki albo termin."],
+        ["Wyślij teraz", "Wysyła od razu. Przy raporcie podpowiedziany jest okres ustawiony u odbiorcy, możesz wybrać inny. Przy samych fakturach wybierasz te, których odbiorca jeszcze nie dostał, albo wszystkie z okresu, także sprzed dodania odbiorcy."],
+        ["Zmień", "Zmienia adres, zawartość, okres raportu, pliki albo termin. Gdy wybierzesz dłuższy okres, starsze faktury nie wyjdą same, są tylko w raporcie. Wyślesz je przyciskiem Wyślij teraz."],
         ["Usuń", "Usuwa odbiorcę z listy. Faktury i e-maile już wysłane zostają."],
         ["Więcej niż 10 faktur", "W jednym e-mailu przychodzą jako jeden plik ZIP. Bardzo duże wysyłki program dzieli na kilka e-maili."],
         ["Gdy poczta nie działa", "Program ponawia co 15 minut, a po 5 próbach co 6 godzin. Wysyła wtedy tylko to, co jeszcze nie wyszło. Przyczynę widać przy odbiorcy."]]],
@@ -520,7 +542,7 @@ POMOC.faktury = [
 POMOC.antyscam = [
     ["Jak to działa", [
         ["Filtr Anty-scam", "Tu ustawiasz, czego program ma szukać. Porównuje niezapłacone faktury z wcześniejszymi. Ostrzeżenie nie znaczy, że faktura jest fałszywa, tylko że warto ją sprawdzić przed przelewem."],
-        ["Gdzie jest wynik", "W raporcie Excel, w zakładce Anty-scam, gdy jest zaznaczona w danej wersji raportu: każda znaleziona faktura z powodem. Ostrzeżenia widać też na liście w dziale Faktury i raport: „Pokaż powód”, a potem „Sprawdzone”."],
+        ["Gdzie jest wynik", "W raporcie Excel z działu Faktury i raport, w zakładce Anty-scam, gdy jest zaznaczona w danej wersji raportu: znalezione faktury z okresu raportu, każda z powodem. W zakładkach Zestawienie i Przelewy takie pozycje są jasnopomarańczowe. Ostrzeżenia, także przy fakturach z innych miesięcy, widać na liście w dziale Faktury i raport: „Pokaż powód”, a potem „Sprawdzone”."],
         ["znaleziono", "Ile niezapłaconych faktur spełnia dany warunek. Jedna faktura może spełniać kilka."]]],
     ["Czego szuka", [
         ["Nowe firmy", "Między pierwszą a ostatnią fakturą tej firmy w programie jest mniej niż 30 dni i nie kliknięto przy niej „Sprawdzone”."],
@@ -537,7 +559,6 @@ POMOC.antyscam = [
         ["pierwszej fakturze firmy na kwotę od", "Ostrzega, gdy firma pierwszy raz wystawia fakturę na taką kwotę brutto albo większą. 0 wyłącza to sprawdzanie."],
         ["Podejrzane opisy", "Zwroty w grupach: rejestry i urzędy, usługi IT i domeny, ogólnikowe usługi, presja czasu, dziwny język i inne. Kliknij grupę, aby dopisać własne albo usunąć te, które u Ciebie są normalne. Raport pokazuje, która grupa zadziałała."],
         ["Zapisz filtr", "Zapisuje ustawienia i liczy wynik od nowa. Działają też w raportach wysyłanych e-mailem."],
-        ["Pobierz raport Excel", "Zapisuje filtr i pobiera raport za bieżący miesiąc, zawsze z zakładkami Zestawienie i Anty-scam. Arkusz Anty-scam obejmuje niezapłacone faktury z okresu ustawionego w filtrze, a nie z okresu raportu."],
         ["Znam dotychczasowe firmy", "Widoczny, gdy program działa krócej niż 30 dni i wszyscy są dla niego nowi. Uznaje firmy, od których masz już faktury, za znane. Nie dotyczy firm ze zmienionym NIP."]]]
 ];
 POMOC.start = [
@@ -1064,21 +1085,19 @@ const WIDOKI = {
             K.kwoty.querySelector("input").addEventListener("change", pokaz); pokaz();
             const ustawienia = () => ({ ...Object.fromEntries(Object.keys(K).map(k => [k, zazn(k)])), okres: Number(okres.value), krotnosc: Number(razy.value), kwota_od: Number(od.value),
                 slowa: Object.fromEntries(Object.entries(slowa).map(([k, t]) => [k, t.value.split("\n")])) });
-            const zapisz = async (przy, cicho) => {
-                const o = await zrob({ akcja: "antyscam_filtr", filtr: ustawienia() }, { przy, cicho, bezRysowania: true });
+            const zapisz = async przy => {
+                const o = await zrob({ akcja: "antyscam_filtr", filtr: ustawienia() }, { przy, bezRysowania: true });
                 if (o) rysuj(o.dane);
-                return o;
             };
             const form = el("form", { class: "pola", onsubmit: e => { e.preventDefault(); zapisz(e.submitter); } }, Object.values(K), szczegoly,
                 pole("Sprawdzaj faktury z okresu", okres, "Krótszy okres przyspiesza program, gdy faktur są tysiące. Starsze faktury, także niezapłacone, nie dostaną wtedy ostrzeżeń, a program może nie zauważyć powtórzenia starszej faktury."),
                 d.nieczytelne > 0 && el("p", {}, znak("uwaga", "uwaga"), ` Pliki, których filtr nie umie odczytać i nie sprawdził: ${d.nieczytelne}. Ich nazwy są w dziale Faktury i raport.`),
                 d.starsze > 0 && el("p", { class: "cichy" }, `Filtr sprawdza faktury przyjęte od ${d.od}. Starsze, bez ostrzeżeń: ${d.starsze}.`),
-                el("div", { class: "rzad" }, el("button", { type: "submit", class: "glowny" }, "Zapisz filtr"),
-                    przycisk("Pobierz raport Excel", async e => { if (await zapisz(e.currentTarget, true)) zrob({ akcja: "raport_excel", okres: S.miesiac, excel: "Anty-scam" }, { bezRysowania: true }); })),
-                el("p", { class: "cichy" }, d.razem ? `Do sprawdzenia: ${odmiana(d.razem, "faktura", "faktury", "faktur")}. Zobaczysz je z powodem w raporcie Excel, arkusz Anty-scam.` : "Teraz nie ma faktur do sprawdzenia."));
+                el("div", { class: "rzad" }, el("button", { type: "submit", class: "glowny" }, "Zapisz filtr")),
+                el("p", { class: "cichy" }, d.razem ? `Do sprawdzenia: ${odmiana(d.razem, "faktura", "faktury", "faktur")}. Są na liście w dziale Faktury i raport. W raporcie Excel, w zakładce Anty-scam, są te z okresu raportu.` : "Teraz nie ma faktur do sprawdzenia."));
             tresc.replaceChildren(...[d.uwaga && d.nowe_firmy > 0 && el("div", { class: "pas uwaga" }, el("span", {}, d.uwaga), przycisk("Znam dotychczasowe firmy", async e => {
                 const b = e.currentTarget;
-                if (!await zapytaj("Uznać firmy za znane?", `Program przestanie oznaczać jako nowe firmy, od których masz już faktury (${d.nowe_firmy}). Zrób to, gdy przejrzysz je w raporcie. Pozostałe ostrzeżenia zostaną.`, "Znam je", "glowny")) return;
+                if (!await zapytaj("Uznać firmy za znane?", `Program przestanie oznaczać jako nowe firmy, od których masz już faktury (${d.nowe_firmy}). Zrób to, gdy przejrzysz je na liście faktur albo w raporcie. Pozostałe ostrzeżenia zostaną.`, "Znam je", "glowny")) return;
                 const o = await zrob({ akcja: "antyscam_znam" }, { przy: b, bezRysowania: true });
                 if (o) rysuj(o.dane);
             })), form].filter(Boolean));
@@ -1090,7 +1109,7 @@ const WIDOKI = {
         }
         setTimeout(wczytaj);
         return el("div", { class: "karta" }, el("h2", {}, "Filtr Anty-scam"),
-            el("p", {}, "Zaznacz, czego program ma szukać w niezapłaconych fakturach. Wynik jest w raporcie Excel, w arkuszu Anty-scam, przy każdej fakturze z powodem."), tresc);
+            el("p", {}, "Zaznacz, czego program ma szukać w niezapłaconych fakturach. Wynik jest w raporcie Excel z działu Faktury i raport, w zakładce Anty-scam: faktury z okresu raportu, każda z powodem."), tresc);
     },
 
     email() {

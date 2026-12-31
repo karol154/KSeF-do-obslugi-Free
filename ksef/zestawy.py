@@ -8,7 +8,7 @@ PLIK = "raport_zestawy.json"
 PLIK_PROGOW = "raport_darmowa.json"       # progi alertów z wersji 1f do 1q; tylko do odczytu
 ZAKLADKI = {                              # kolejność taka jak w pliku Excel
     "Zestawienie": "Jeden wiersz na fakturę: dostawca, kategoria kosztu, kwoty, termin i status.",
-    "Anty-scam": "Faktury znalezione przez filtr Anty-scam, z powodem.",
+    "Anty-scam": "Faktury z okresu raportu znalezione przez filtr Anty-scam, z powodem.",
     "Biała lista VAT": "Status VAT sprzedawców i ich rachunki w wykazie Ministerstwa Finansów.",
     "Podsumowanie": "Sumy okresu, waluty i kwoty do zapłaty.",
     "Odebrane": "Pełny wykaz z kwotami według stawek VAT i rachunkiem.",
@@ -24,7 +24,6 @@ DOMYSLNA = "Excel_1"
 DOMYSLNE = {DOMYSLNA: ["Zestawienie", "Anty-scam"],                      # to, co było w raporcie od 1r do 1z
             "Excel_2": list(ZAKLADKI),
             "Excel_3": ["Podsumowanie", "Odebrane", "Stawki VAT", "Korekty"]}
-FILTR = "Anty-scam"                       # zamiast nazwy wersji: przycisk w dziale Anty-scam, zawsze DOMYSLNE[DOMYSLNA]
 PROGI = (("dni", "Liczba dni w alertach", 7, 730, 90), ("spadek", "Spadek zakupów w alertach (%)", 1, 100, 30))
 
 
@@ -58,4 +57,4 @@ def sprawdz(u) -> dict:
 
 
 def zakladki(u: dict, nazwa) -> list[str]:
-    return DOMYSLNE[DOMYSLNA] if nazwa == FILTR else u["zestawy"][wersja(nazwa)]
+    return u["zestawy"][wersja(nazwa)]

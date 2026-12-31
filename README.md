@@ -1,4 +1,4 @@
-# KSeF do obsługi (Free_2l)
+# KSeF do obsługi (Free_2t)
 
 Darmowy program, który sam odbiera z KSeF faktury zakupu Twojej firmy, ostrzega przed podejrzanymi i robi raporty Excel.
 Działa na małym komputerze z Debianem albo w maszynie wirtualnej na Proxmoxie, a obsługujesz go w przeglądarce.
@@ -17,8 +17,9 @@ Działa na małym komputerze z Debianem albo w maszynie wirtualnej na Proxmoxie,
 - **Biała lista VAT:** zakładka raportu ze statusem VAT sprzedawców i sprawdzeniem ich rachunków w wykazie Ministerstwa Finansów.
 - **Raport Excel** za miesiąc, rok albo dowolne dni, z zakładkami do wyboru, także z danymi do przelewów. Może powstawać sam według harmonogramu.
 - **Wykaz CSV dla księgowości** z kwotami netto i VAT osobno dla każdej stawki.
-- **E-mail:** raporty i faktury do wybranych odbiorców, każdy z własnym terminem.
+- **E-mail:** raporty i faktury do wybranych odbiorców, każdy z własnym terminem i okresem raportu.
 - **Backup** całego folderu z fakturami na NAS i dysk USB.
+- **Dyski serwera** w przeglądarce: moduł Cockpita „Przechowywanie danych” instaluje się razem z programem.
 
 Program **tylko odbiera** faktury, dla **jednej firmy**. Nie wystawia faktur i niczego nie wysyła do KSeF, więc wystarczy mu prawo do przeglądania faktur.
 Ostrzeżenie Anty-scam nie oznacza oszustwa, a jego brak nie gwarantuje, że faktura jest prawdziwa.

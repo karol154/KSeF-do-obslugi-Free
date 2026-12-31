@@ -22,7 +22,6 @@ from .analizy import DATA, GROSZ, KWOTA, SZARY, Font, _data, _pusto, _szerokosci
 PROCENT = "0.0%"
 ZAKUP = "F47230"                              # ten sam kolor co zakup w pełnej wersji programu
 SIATKA = "E3E3E3"
-ALERT = PatternFill("solid", fgColor="FCE4C8")
 ZLE = PatternFill("solid", fgColor="F8D7DA")
 ILE_NA_WYKRESIE = 10
 Z_ARCHIWUM = {"Dostawcy", "Alerty"}             # liczone z całego programu, nie tylko z okresu raportu
@@ -406,14 +405,17 @@ def _ark_przelewy(wb, faktury, opis, uwaga, dzis, filtr, filtr_od):
     ws = wb.create_sheet("Przelewy")
     lista, inne = do_przelewu(faktury)
     ostrz = [_ostrzezenie(f, filtr, filtr_od) for f in lista]
-    ile = sum(bool((filtr.get(f["numer_ksef"]) or {}).get("alerty")) for f in lista)
+    # razem tyle samo, ile pozycji z ostrzeżeniem ma Zestawienie za ten okres
+    ile, do_wyj, razem = (sum(bool((filtr.get(f["numer_ksef"]) or {}).get("alerty")) for f in x) for x in (lista, [f for f, _ in inne], faktury))
+    czesci = [f"{n} {opis_n}" for n, opis_n in ((do_wyj, "do wyjaśnienia, na dole"), (razem - ile - do_wyj, "bez kwoty do zapłaty, tylko w Zestawieniu")) if n]
     _tytul(ws, "Przelewy: dane do zapłaty według terminu", [
         opis, *([f"UWAGA: {uwaga}"] if uwaga else []),
         f"Stan na {dzis}. Dane są z faktur przyjętych w tym okresie, bez tych, które wystawca oznaczył jako opłacone.",
         "Program nie widzi przelewów z banku. Zanim zapłacisz, sprawdź, czy faktura nie jest już opłacona.",
         "Od 1 stycznia 2027 czynny podatnik VAT, który płaci za fakturę z KSeF innemu czynnemu podatnikowi VAT, podaje w tytule przelewu jej numer KSeF. "
         "Jeden przelew za kilka faktur wymaga identyfikatora zbiorczego z KSeF, dlatego tutaj każda faktura to osobny przelew.",
-        f"Przelewów: {len(lista)}. Z ostrzeżeniem Anty-scam: {ile}." + (" Zadzwoń do dostawcy na numer, który już znasz, zanim zapłacisz." if ile else "")])
+        f"Przelewów: {len(lista)}. Faktur z ostrzeżeniem Anty-scam: {razem}{', w tym ' + ' i '.join(czesci) if czesci else ''}." + (" Zadzwoń do dostawcy na numer, który już znasz, zanim zapłacisz." if razem else ""),
+        f"Kolory: cała pozycja pomarańczowa = ostrzeżenie Anty-scam, termin czerwony = minął (stan na {dzis}), rachunek czerwony = inny niż wcześniej albo go brak."])
     _szerokosci(ws, *(k[2] for k in PRZELEWY))
     w = ws.max_row + 2
     if not lista:
@@ -452,7 +454,7 @@ def _ark_przelewy(wb, faktury, opis, uwaga, dzis, filtr, filtr_od):
                 c.alignment = Alignment(horizontal=c.alignment.horizontal, indent=c.alignment.indent, vertical="top", wrap_text=c.column in (3, 8, 10, 11, 13, 14))
             alerty = (filtr.get(f["numer_ksef"]) or {}).get("alerty") or {}
             if alerty:
-                ws.cell(i, 10).fill = ALERT
+                antyscam.zaznacz(ws, i, len(PRZELEWY))
             if not x[3] or "konto" in alerty:
                 ws.cell(i, 4).fill = ZLE
             if x[1] is not None and x[1] < 0:
@@ -480,7 +482,9 @@ def _ark_przelewy(wb, faktury, opis, uwaga, dzis, filtr, filtr_od):
         ws.cell(w, 1, "Do wyjaśnienia, nie do przelewu").font = Font(bold=True, size=12)
         _tabela(ws, w + 1, [("Termin płatności", DATA), ("", None), ("Dostawca", None), ("Powód", None), ("Kwota", KWOTA), ("Waluta", None), ("Numer KSeF", None), ("Numer faktury", None)],
                 [(f["a"]["termin"], None, f["a"]["nazwa"], powod, f["a"]["zaliczka"] or f["a"]["zostalo"], f["a"]["waluta"], f["numer_ksef"], f["numer"]) for f, powod in inne])
-        for i in range(w + 2, w + 2 + len(inne)):
+        for i, (f, _) in enumerate(inne, w + 2):
+            if (filtr.get(f["numer_ksef"]) or {}).get("alerty"):
+                antyscam.zaznacz(ws, i, 8)
             for c in ws[i][:8]:
                 c.alignment = Alignment(horizontal=c.alignment.horizontal, indent=1 if c.column == 3 else c.alignment.indent, vertical="top", wrap_text=c.column in (3, 4, 8))
             ws.row_dimensions[i].height = 48

@@ -17,8 +17,12 @@ else
   echo "== Pakiety"
   apt-get update -qq
   apt-get install -y -qq --no-install-recommends python3 python3-requests python3-cryptography python3-lxml \
-      python3-reportlab python3-openpyxl fonts-dejavu-core tzdata samba sudo util-linux
+      python3-reportlab python3-openpyxl fonts-dejavu-core tzdata samba sudo util-linux \
+      cockpit-ws cockpit-system cockpit-bridge cockpit-storaged e2fsprogs
+  sc enable --now cockpit.socket || true
 fi
+# zarządzanie dyskami w Cockpicie (Przechowywanie danych): strona z cockpit-storaged, usługa udisks2
+[ ! -d /usr/share/cockpit/storaged ] || sc enable --now udisks2 || true
 
 echo "== Strefa czasowa Europe/Warsaw"
 timedatectl set-timezone Europe/Warsaw 2>/dev/null || ln -sf /usr/share/zoneinfo/Europe/Warsaw /etc/localtime

@@ -122,7 +122,9 @@ w = T(3); sprawdz("3 miesiące: zmiana konta i NIP u rzadkiego dostawcy nadal wi
 sprawdz("3 miesiące: czyta tylko okres i najstarszą fakturę firmy", len(CZYT) == 6 and zb()["starsze"] == 9 and zb()["filtr_od"] == S.poczatek(3, DZIS), (len(CZYT), zb()["starsze"]))
 stan(filtr={"okres": 0}); stan(sprawdzone={nr(st1): dni(499)}); w = T(3); sprawdz("konto sprawdzone przed okresem jest znane", m1 not in w and len(CZYT) == 7, w)
 sprawdz("zestawienie i wykaz bez zmian", len(raport.zbierz(tmp, F, DANE, None, NIP)["odebrane"]) == 13)
-d = zb(); wb = load_workbook(raport.zapisz_xlsx({**d, "historia": d["odebrane"]}, os.path.join(tmp, "o.xlsx"), None, None)); sprawdz("arkusz podaje okres", f"od {S.poczatek(3, DZIS)}" in str([x[0] for x in wb[S.TYTUL].iter_rows(values_only=True)]))
+d = zb(); wb = load_workbook(raport.zapisz_xlsx({**d, "historia": d["odebrane"]}, os.path.join(tmp, "o.xlsx"), None, None)); wszystkie = raport.zbierz(tmp, F, DANE, None, NIP)["odebrane"]; tekst = lambda o, h: str([x[0] for x in load_workbook(raport.zapisz_xlsx({**d, "odebrane": o, "historia": h}, os.path.join(tmp, "o.xlsx"), None, None))[S.TYTUL].iter_rows(values_only=True)])
+sprawdz("okres raportu dłuższy niż filtra: arkusz podaje, ilu faktur nie sprawdzono", f"przyjęte w KSeF od {S.poczatek(3, DZIS)}. Starszych, niezapłaconych i niesprawdzonych w tym raporcie: 9." in tekst(wszystkie, d["odebrane"]), tekst(wszystkie, d["odebrane"]))
+sprawdz("okres raportu w okresie filtra: bez tej uwagi", "Starszych" not in tekst([x for x in wszystkie if not S.starsza(x["numer_ksef"], S.poczatek(3, DZIS))], d["odebrane"]))
 def zle(x):
     try: S.sprawdz_filtr({"okres": x})
     except ValueError: return True
@@ -133,14 +135,39 @@ czysto(True); stan(filtr={"kwoty": False}); X = os.path.join(tmp, "ODEBRANE_ZAKU
 sprawdz("na starcie nowe są wszystkie firmy, a program to mówi", len(l) == 16 and all("nowe" in x["alerty"] for x in l) and "2026-12-01" in S.uwaga_poczatek(wsz, dt.date(2026, 12, 25)) and S.uwaga_poczatek(wsz, dt.date(2026, 12, 31)) == "" and S.uwaga_poczatek([], dt.date(2026, 12, 25)) == "")
 sprawdz("nikt nie ma zmienionego NIP ani konta", not any({"nip", "konto"} & set(x["alerty"]) for x in l))
 stan(dostawcy={x["klucz_dostawcy"]: "2026-12-20" for x in wsz}); zla = f("9996746068", "Stal-Test Hurtownia Sp. z o.o.", "2026-12-20", 5000, K1, opis="=1+1", numer="STAL/9"); d = zb()
-wb = load_workbook(raport.zapisz_xlsx({"odebrane": zb("2026-11")["odebrane"], "historia": d["odebrane"], "filtr": d["filtr"]}, os.path.join(tmp, "r.xlsx"), "2026-11", {"nip": NIP, "nazwa": "=G"})); ws = wb[S.TYTUL]; r = list(ws.iter_rows(values_only=True))
+wb = load_workbook(raport.zapisz_xlsx({"odebrane": zb("2026-12")["odebrane"], "historia": d["odebrane"], "filtr": d["filtr"]}, os.path.join(tmp, "r.xlsx"), "2026-12", {"nip": NIP, "nazwa": "=G"})); ws = wb[S.TYTUL]; r = list(ws.iter_rows(values_only=True))
 h = next(i for i, x in enumerate(r) if x[0] == "Nowa firma"); w = r[h + 1:]; po = {x["numer_ksef"]: x for x in d["odebrane"]}
-sprawdz("arkusz drugi w pliku, faktury spoza okresu też są", wb.sheetnames == ["Zestawienie", "Anty-scam"] and {x[6] for x in w} == {x["numer"] for x in S.do_sprawdzenia(d["odebrane"])}, wb.sheetnames)
+sprawdz("arkusz drugi w pliku, wszystkie znalezione z miesiąca", wb.sheetnames == ["Zestawienie", "Anty-scam"] and {x[6] for x in w} == {x["numer"] for x in S.do_sprawdzenia(d["odebrane"])}, wb.sheetnames)
 sprawdz("zmienione konto na górze, z powodem", w[0][:5] == (None, None, "TAK", None, None) and w[0][6] == "STAL/9" and "Inne konto" in w[0][5], w[0])
 sprawdz("wiersze zgodne z fakturami", all(([bool(c) for c in x[:5]], x[5], x[7], x[8], x[11], x[12], x[14], x[15]) == ([k in y["alerty"] for k in S.KRYTERIA], "\n".join(y["alerty"].values()), y["sprzedawca"], y["sprzedawca_nip"], y["brutto"], y["waluta"], y["status"], y["w"]["Rachunek bankowy"] or None) for x in w for y in [po[x[16]]]), w[0])
 sprawdz("nic nie jest formułą", not [c for q in ws.iter_rows() for c in q if c.data_type == "f"])
 stan(filtr={"konto": False}); d = zb(); wb = load_workbook(raport.zapisz_xlsx({**d, "historia": d["odebrane"]}, os.path.join(tmp, "s.xlsx"), None, None)); sprawdz("arkusz mówi, co wyłączono", any("zmiana konta: wyłączone" in str(x[0]) for x in wb[S.TYTUL].iter_rows(values_only=True)))
 wb = load_workbook(raport.zapisz_xlsx({"odebrane": []}, os.path.join(tmp, "p.xlsx"), "2026-11", None)); sprawdz("pusty raport", any("Nie ma faktur do sprawdzenia" in str(x[0]) for x in wb[S.TYTUL].iter_rows(values_only=True)))
+
+# ------------------------------------------------ tylko faktury z okresu raportu (od 2n), porównanie z całym archiwum
+czysto(True); stan(filtr={"kwoty": False}); f(A, "Alfa", "2026-10-05", 100, K1); s1 = f(A, "Alfa", "2026-11-30", 110, K2); s2 = f(A, "Alfa", "2026-12-01", 120, K2); f(B, "Beta", "2026-10-07", 70, K3, numer="B/1")
+s3 = f(B, "Beta", "2026-12-31", 70, K3, numer="B-1"); s4 = f(C, "Beta", "2027-01-01", 90, "44" * 13)
+def wiersze(okres):
+    d = zb(); w = list(load_workbook(raport.zapisz_xlsx({"odebrane": raport.zbierz(tmp, F, DANE, okres, NIP)["odebrane"], "historia": d["odebrane"], "filtr": d["filtr"]}, os.path.join(tmp, "q.xlsx"), okres, None))[S.TYTUL].iter_rows(values_only=True))
+    h = next((i for i, x in enumerate(w) if x[0] == "Nowa firma"), len(w)); return {x[6]: [k for k, c in zip(S.KRYTERIA, x) if c] for x in w[h + 1:]}, str([x[0] for x in w[:h]])
+w, t = wiersze("2026-12"); sprawdz("miesiąc: tylko jego faktury, zmiana konta i duplikat wobec starszych nadal wykryte", w == {s2: ["konto"], s3: ["duplikat"]} and "Do sprawdzenia: 2." in t and "zmiana konta: 1" in t and "Okres: 2026-12 " in t, (w, t))
+sprawdz("dni od–do: granice włącznie", [set(wiersze(o)[0]) for o in ("2026-11-30..2026-12-01", "2026-12-31..2026-12-31", "2026-12-02..2026-12-30", "2027-01", "2026", None)] == [{s1, s2}, {s3}, set(), {s4}, {s1, s2, s3}, {s1, s2, s3, s4}])
+sprawdz("zmiana NIP wobec faktury sprzed okresu", wiersze("2027-01")[0] == {s4: ["nowe", "nip"]}); sprawdz("okres bez ostrzeżeń: pusta lista", "Nie ma faktur do sprawdzenia" in wiersze("2026-12-02..2026-12-30")[1])
+
+# ------------------------------------------------ pozycje z ostrzeżeniem na pomarańczowo w Zestawieniu i Przelewach (od 2p, od 2q jaśniej)
+def kolory(okres, zakladki=("Zestawienie", "Anty-scam", "Przelewy")):
+    """{zakładka: {numer faktury: kolumny bez pomarańczowego}} dla wierszy, w których jest pomarańczowy; opis nad Zestawieniem."""
+    d = zb(); wb = load_workbook(raport.zapisz_xlsx({"odebrane": raport.zbierz(tmp, F, DANE, okres, NIP)["odebrane"], "historia": d["odebrane"], "filtr": d["filtr"], "filtr_od": d["filtr_od"]}, os.path.join(tmp, "k.xlsx"), okres, None, zakladki=zakladki)); w = {}
+    for ws, k in ((wb[n], {"Zestawienie": 1, "Anty-scam": 6, "Przelewy": 7}[n]) for n in zakladki):
+        w[ws.title] = {r[k].value: {c.column for c in r if c.fill.fgColor.rgb[-6:] != "FFF0DA"} for r in ws.iter_rows() if any(c.fill.fill_type and c.fill.fgColor.rgb[-6:] == "FFF0DA" for c in r)}
+    return w, str([r[0] for r in wb["Zestawienie"].iter_rows(max_row=5, values_only=True)]), wb
+w, t, wb = kolory("2026-12"); sprawdz("cała pozycja pomarańczowa w Zestawieniu i Przelewach, w Anty-scam nie", set(w["Zestawienie"]) == set(w["Przelewy"]) == {s2, s3} and w["Anty-scam"] == {} and w["Zestawienie"][s3] <= {11, 13} and "pomarańczowa" in t, (w, t))
+c = {(r[6].value, x.column) for r in wb["Anty-scam"].iter_rows() for x in r if x.fill.fill_type and r[6].value in (s2, s3)}; sprawdz("Anty-scam: kolor tylko przy kryterium, które zadziałało, żółty", c == {(s2, 3), (s3, 4)} and {x.fill.fgColor.rgb[-6:] for r in wb["Anty-scam"].iter_rows() for x in r[:5] if x.value == "TAK"} == {"FFF2CC"}, c)
+w, t, _ = kolory("2027-01"); sprawdz("nowa firma i zmiana NIP: ten sam jeden kolor w całym wierszu, bez żółtego", w["Zestawienie"] == w["Przelewy"] == {s4: set()} or w["Zestawienie"] == {s4: {11, 13}} and w["Przelewy"] == {s4: {1, 2}}, w); sprawdz("opis bez żółtego", "żółty" not in t, t)
+w = kolory("2026-12")[0]["Przelewy"]; sprawdz("Przelewy: zmieniony rachunek czerwony, przy duplikacie w kolorze wiersza", 4 in w[s2] and 4 not in w[s3], w)
+sprawdz("także bez zakładki Anty-scam", set(kolory("2026-12", ("Zestawienie",))[0]["Zestawienie"]) == {s2, s3}); sprawdz("okres bez ostrzeżeń: bez koloru", not any(kolory("2026-10")[0].values()))
+wyl = {k: False for k in S.KRYTERIA}; stan(filtr=wyl); w, t, _ = kolory("2026-12"); sprawdz("filtr wyłączony: bez koloru i bez opisu", not any(w.values()) and "pomarańczowa" not in t, t); stan(filtr={**wyl, "duplikat": True}); sprawdz("tylko włączone kryterium", set(kolory("2026-12")[0]["Zestawienie"]) == {s3})
+stan(sprawdzone={x["numer_ksef"]: "2026-12-31" for x in zb()["odebrane"] if x["numer"] == s3}); sprawdz("po Sprawdzone kolor znika", not any(kolory("2026-12")[0].values()))
 
 # ------------------------------------------------ dane z 1j, kopia .konf i śmieci w pliku
 D1, D2 = "2026-12-01", "2026-12-02"; czysto(True); zapisz(S.PLIK, {"odbior": {"A" * 12: D1}, "dostawcy": {A: D1}}); s = S.wczytaj(DANE)

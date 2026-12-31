@@ -38,7 +38,7 @@ nowe = {"Excel_1": ["Korekty", "Zestawienie"], "Excel_2": ["Dostawcy", "Alerty"]
 r = A("raport_zestawy", raport={"zestawy": nowe, "dni": 60, "spadek": 25}); s = r["stan"]["raport"]
 sprawdz("zapis: kolejność jak w pliku, progi, uprawnienia 600", s["zestawy"]["Excel_1"] == ["Zestawienie", "Korekty"] and s["dni"] == 60 and oct(os.stat(os.path.join(D, zestawy.PLIK)).st_mode & 0o777) == "0o600", r)
 sprawdz("po zmianie ptaszków plik ma nowe zakładki", [pobierz(excel=n)[1] for n in nowe] == [["Zestawienie", "Korekty"], ["Dostawcy", "Alerty"], ["Stawki VAT"]])
-sprawdz("przycisk w dziale Anty-scam: zawsze Zestawienie i Anty-scam", pobierz(excel="Anty-scam")[1] == ["Zestawienie", "Anty-scam"])
+sprawdz("od 2n nie ma osobnego raportu działu Anty-scam", "Nieznana wersja" in str(pobierz(excel="Anty-scam")))
 zle = [{"zestawy": {**nowe, "Excel_2": []}}, {"zestawy": {**nowe, "Excel_2": ["Inna"]}}, {"zestawy": {"Excel_1": "Korekty"}}, {"zestawy": [1]}, {"dni": 3}, {"dni": "90"}, {"spadek": True}, None, []]
 r = [A("raport_zestawy", raport=x) for x in zle]; sprawdz("złe ustawienia odrzucone, zapisane zostają", not any(x["ok"] for x in r) and "co najmniej jedną" in r[0]["blad"] and stan() == s, r)
 sprawdz("nieznana wersja raportu odrzucona", all("Nieznana wersja" in str(pobierz(excel=x)) for x in ("Excel_4", "../x", 1, ["Excel_1"])))
@@ -47,7 +47,7 @@ z = os.path.join(D, zestawy.PLIK); zap = open(z).read(); open(z, "w").write('{"z
 # czytane jest tylko to, co potrzebne
 CZYT = []; org = raport.zbierz; raport.zbierz = lambda *a, **k: (CZYT.append(a[3:]), org(*a, **k))[1]
 def ile(**kw): CZYT.clear(); pobierz(**kw); return len(CZYT)
-sprawdz("archiwum czytane tylko dla Anty-scam, Przelewy, Dostawcy i Alerty", (ile(excel="Excel_1"), ile(excel="Excel_2"), ile(excel="Excel_3"), ile(excel="Anty-scam")) == (1, 2, 1, 2))
+sprawdz("archiwum czytane tylko dla Zestawienia, Anty-scam, Przelewy, Dostawcy i Alerty", (ile(excel="Excel_1"), ile(excel="Excel_2"), ile(excel="Excel_3")) == (2, 2, 1))
 A("raport_zestawy", raport={**s, "zestawy": {**nowe, "Excel_1": ["Przelewy"]}}); sprawdz("Przelewy czytają też faktury dla filtra", ile(excel="Excel_1") == 2); raport.zbierz = org
 x = load_workbook(io.BytesIO(base64.b64decode(A("raport_excel", okres="2026-12", excel="Excel_1")["plik"]["b64"])))["Przelewy"]; t = str([r for r in x.iter_rows(values_only=True)])
 sprawdz("Przelewy: ostrzeżenia Anty-scam z okna", "Pierwsza faktura od tej firmy" in t and "Nie sprawdzana" not in t, t[:900])

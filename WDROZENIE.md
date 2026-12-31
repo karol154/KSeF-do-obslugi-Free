@@ -4,7 +4,7 @@ Program tylko **odbiera** faktury zakupu z KSeF, dla **jednej firmy**, i loguje 
 Na jednym serwerze działa jedna wersja programu: Free albo pełna.
 
 ## 1. Serwer
-- Debian 13 (12 też) bez środowiska graficznego, z Cockpitem (panel pod `https://<IP>:9090`).
+- Debian 13 (12 też) bez środowiska graficznego, z Cockpitem (panel pod `https://<IP>:9090`). Cockpit z modułem dysków instaluje `install.sh`.
 - Stały adres IP: klienci SMB łączą się na `\\<IP>\ksef_odebrane`.
 - Wyjście HTTPS (443) do `api.ksef.mf.gov.pl`, a do prób także do `api-test.ksef.mf.gov.pl`. Zakładka Biała lista VAT łączy się z `wykazpodatnikowvat.mf.gov.pl`.
 
@@ -18,6 +18,9 @@ su -c 'mount -L KSEF /mnt;sh /mnt/ksef-darmowa.sh'          # pyta o hasło root
 Plik zawiera program i wszystkie pakiety. Można go uruchamiać wielokrotnie: ustawienia, token i faktury zostają.
 Na dodatkowy dysk na faktury instalator zapyta, gdy go znajdzie (montowany jako `/srv/ksef_odebrane`).
 Log: `/var/log/instksef.log`.
+
+Zarządzanie dyskami serwera jest w Cockpicie, w menu **Przechowywanie danych** (pakiet `cockpit-storaged`, usługa `udisks2`; konto z grupy `sudo`).
+Instaluje je `ksef-darmowa.sh` i `install.sh`, a `aktualizuj-darmowa.sh` doinstalowuje, gdy go brakuje i jest internet. Ręcznie: `apt install cockpit-storaged`.
 
 ### 2b. Serwer, na którym program już działa: `aktualizuj-darmowa.sh`
 ```bash
@@ -109,8 +112,11 @@ i postęp odbioru, więc próbne faktury nie mieszają się z prawdziwymi. Token
 - **Odbiorcy (dział Faktury i raport, „Wysyłanie e-mailem”)**: jedna lista, najwyżej 30 pozycji. Każda ma własny adres, zawartość (raport,
   raport i faktury albo same faktury), pliki faktur (PDF, XML, CSV) i termin: codziennie, co tydzień, co miesiąc albo tylko ręcznie,
   a przy samych fakturach także od razu po odebraniu. Wysyła usługa `ksef-harmonogram` (sprawdza co minutę).
-  - Raport codzienny i tygodniowy obejmuje bieżący miesiąc (1. dnia: cały poprzedni), miesięczny cały poprzedni miesiąc. Od 2g, gdy do zamkniętego
-    miesiąca doszły faktury po ostatnim raporcie, wychodzi też raport za tamten miesiąc.
+  - Od 2t każdy odbiorca raportu ma własny okres: bieżący miesiąc (1. dnia: cały poprzedni), poprzedni miesiąc, dzień raportu, poprzedni dzień,
+    ostatnie 7 dni (pełne dni przed dniem raportu), stałe dni od–do, bieżący rok albo wszystko. Odbiorcy sprzed 2t zostają przy tym, co mieli:
+    miesięczny ma poprzedni miesiąc, pozostali bieżący. Od 2g, gdy do zamkniętego okresu doszły faktury po ostatnim raporcie, wychodzi też raport
+    za tamten okres. Nie dotyczy to stałych dni i wszystkich faktur. Z raportem idą tylko faktury z dni, których dotyczą raporty tego odbiorcy.
+    Po powrocie do wersji 2s okres znowu wynika z częstotliwości, a po ponownym przejściu na 2t wraca wybór (o ile odbiorca nie był w 2s zmieniany).
   - Od 2g raporty i e-maile z harmonogramu ruszają po pierwszym pełnym odbiorze firmy (w danym środowisku) i liczą się od niego: faktury z pierwszego
     odbioru nie idą do odbiorcy „od razu”.
   - Program pamięta, które faktury odbiorca już dostał, i sam żadnej nie wysyła drugi raz. Nowy odbiorca samych faktur dostaje tylko te,
@@ -129,7 +135,7 @@ i postęp odbioru, więc próbne faktury nie mieszają się z prawdziwymi. Token
   w KSeF (z tej daty wynika też folder). Okres w JPK_V7 może być inny.
   - Od wersji 2 są trzy wersje raportu: **Excel_1**, **Excel_2** i **Excel_3**, każda z własnymi zakładkami zaznaczanymi ptaszkiem
     („Zakładki w raporcie Excel”). Wersję wybiera się przy pobieraniu, przy „Wyślij e-mailem” i osobno u każdego odbiorcy. Na start: Excel_1 Zestawienie
-    i Anty-scam (jak w 1r–1z), Excel_2 wszystkie, Excel_3 Podsumowanie, Odebrane, Stawki VAT, Korekty. Przycisk w dziale Anty-scam zawsze daje Zestawienie i Anty-scam.
+    i Anty-scam (jak w 1r–1z), Excel_2 wszystkie, Excel_3 Podsumowanie, Odebrane, Stawki VAT, Korekty. Dział Anty-scam nie ma od 2n własnego przycisku raportu.
   - Zakładki: Zestawienie, Anty-scam, Biała lista VAT, Podsumowanie, Odebrane, Stawki VAT, Dostawcy, Alerty, Terminy płatności, Przelewy, Metody płatności, Korekty.
     Dostawcy (ostatnia faktura) i Alerty są liczone z całego archiwum, więc przy tysiącach faktur taki raport powstaje dłużej.
   - **Biała lista VAT** (od 2i): sprzedawcy z faktur z okresu raportu i ich rachunki sprawdzone w Wykazie podatników VAT, stan na dzień raportu. Jeden wiersz
@@ -159,7 +165,8 @@ i postęp odbioru, więc próbne faktury nie mieszają się z prawdziwymi. Token
     a po ponownym przejściu na 2d harmonogram działa dalej. Lista najnowszych bierze datę z nazwy pliku, a przy innych nazwach z daty pliku.
     Od 2e nad listą jest ścieżka `\\<IP>\ksef_odebrane\RAPORTY` do wklejenia w Eksploratorze Windows (wcześniej przycisk Pobierz).
   - **Zestawienie** ma jeden wiersz na fakturę: numer KSeF i numer faktury, data wpływu do KSeF, dostawca i NIP,
-    kategoria kosztu, netto, VAT, brutto, termin płatności, status i dni do terminu. Pod nim sumy według waluty, kategorii i statusu.
+    kategoria kosztu, netto, VAT, brutto, termin płatności, status i dni do terminu. Od 2p każda faktura z ostrzeżeniem Anty-scam ma cały wiersz pomarańczowy (od 2q jaśniejszy),
+    tak samo w zakładce Przelewy, także w części „Do wyjaśnienia”. Kolor jest jeden dla wszystkich kryteriów: od 2q nie ma osobnego koloru nowego dostawcy. W Przelewach czerwone są miniony termin i rachunek inny niż wcześniej albo jego brak. Liczba ostrzeżeń nad tabelą obejmuje od 2s także część „Do wyjaśnienia”, więc jest taka jak w Zestawieniu (w 2q zmieniony rachunek nie był czerwony). W zakładce Anty-scam żółte jest tylko kryterium, które zadziałało (w 2p cały wiersz był pomarańczowy; w 2o w Zestawieniu tylko możliwy duplikat), więc Zestawienie czyta też faktury z okresu filtra. Pod nim sumy według waluty, kategorii i statusu.
   - Termin i status (lista w oknie i raport) są tylko z faktury, bez ustawiania ręcznego: Opłacona, gdy wystawca tak ją oznaczył, Do zapłaty,
     gdy jest termin bez oznaczenia zapłaty, puste pole, gdy nie ma ani jednego, ani drugiego albo kwota to 0. Nadpłata wpisana na fakturze to też Opłacona. Statusy ustawione w wersjach do 1m
     zostają w `dane/oznaczenia.json`, ale program ich nie używa.
@@ -167,7 +174,8 @@ i postęp odbioru, więc próbne faktury nie mieszają się z prawdziwymi. Token
     (także w kopii `.konf`). W raporcie jest w zakładce Zestawienie; w wykazie CSV jej nie ma. Wersje 1r–2 jej nie pokazują, ale plik zostaje.
     Przy wczytaniu kopii oznaczenia obecne w programie zostają, a brakujące są uzupełniane.
   - **Anty-scam**: wynik filtra z działu okna o tej samej nazwie. Zawiera niezapłacone faktury z okresu
-    filtra, bez względu na okres raportu, z powodem przy każdej. Kryteria włącza się osobno:
+    raportu (od 2n; wcześniej wszystkie z okresu filtra), z powodem przy każdej. Porównanie nadal obejmuje wcześniejsze faktury. Gdy okres raportu
+    sięga dalej niż okres filtra, zakładka podaje, ilu niezapłaconych faktur filtr nie sprawdził. Kryteria włącza się osobno:
     - nowe firmy: między pierwszą a ostatnią fakturą z NIP jest mniej niż 30 dni,
     - zmiana NIP: ta sama nazwa (bez formy prawnej) albo to samo konto, a wcześniej inny NIP; konta faktorów się nie liczą,
     - podmiana konta: rachunek inny niż na pierwszej fakturze firmy i niesprawdzony; ostrzega też przy następnych fakturach,
@@ -214,6 +222,8 @@ i postęp odbioru, więc próbne faktury nie mieszają się z prawdziwymi. Token
 - **Usługa, Miejsce na faktury**: przenosi folder `ksef_odebrane` na inny dysk podłączony do serwera (USB, SSD) i z powrotem.
   - Dysk musi mieć format ext4 (uprawnienia do plików). Program nigdy go nie formatuje, przy nieprzygotowanym dysku pokazuje polecenie
     `mkfs.ext4 -L FAKTURY /dev/…`, które kasuje cały dysk. Inne pliki na gotowym dysku zostają, faktury są w jego folderze `ksef_odebrane`.
+  - Zamiast tego polecenia można użyć Cockpita: **Przechowywanie danych**, menu przy dysku, Sformatuj, typ EXT4, pusty punkt montowania, **Tylko sformatuj**.
+    Z wpisanym punktem montowania dysk trafia do `/etc/fstab`, a wtedy program go nie proponuje. Potem w oknie KSeF: Odśwież dyski, Przenieś folder.
   - Kolejność: zatrzymanie usługi, kopia, odczyt każdego pliku z nowego dysku, dogranie zmian, przełączenie, start usługi. Przy błędzie wszystko wraca na dawne miejsce.
   - Ścieżka `/srv/ksef_odebrane` i udział SMB się nie zmieniają: dysk jest zamontowany w tym miejscu przez `/etc/fstab` (`X-mount.subdir`).
   - Stary folder zostaje jako `/srv/ksef_odebrane_stary_DATA`, dopóki ktoś nie naciśnie „Usuń stary folder”.

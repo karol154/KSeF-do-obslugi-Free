@@ -183,7 +183,7 @@ def _stan(k, cfg) -> dict:
             "raporty": raporty_auto.info(k, cfg, jest),
             "poczta": {"ustawienia": poczta.bez_hasla(k.poczta_wczytaj(cfg)), "dostawcy": poczta.DOSTAWCY,
                        "co": poczta.CO,
-                       "rozsylka": {"odbiorcy": rozsylka.info(k, cfg), "kiedy": rozsylka.KIEDY, "domyslne": rozsylka.DOMYSLNE}},
+                       "rozsylka": {"odbiorcy": rozsylka.info(k, cfg), "kiedy": rozsylka.KIEDY, "okresy": rozsylka.OKRESY, "domyslne": rozsylka.DOMYSLNE}},
             "backup": (b := _backup_info(k, cfg)), "nosnik": _nosnik_info(k, cfg, b["trwa"])}
 
 
@@ -369,7 +369,7 @@ def antyscam_stan(k, cfg, z):
 def antyscam_filtr(k, cfg, z):
     k.antyscam_zapisz(cfg, {**antyscam.wczytaj(k.app._abs(cfg, "katalog_danych")), "filtr": antyscam.sprawdz_filtr(z.get("filtr"))})
     d = _antyscam_stan(k, cfg)
-    return {"dane": d, "info": f"Filtr zapisany. Faktury do sprawdzenia: {d['razem']}. Zobaczysz je w raporcie Excel, arkusz Anty-scam."}
+    return {"dane": d, "info": f"Filtr zapisany. Faktury do sprawdzenia: {d['razem']}. Są na liście w dziale Faktury i raport, a w raporcie Excel te z okresu raportu."}
 
 
 @akcja
@@ -411,8 +411,7 @@ def raport_zestawy(k, cfg, z):
 
 @akcja
 def raport_excel(k, cfg, z):
-    excel = z.get("excel")
-    plik, d = k.zrob_raport(cfg, _okres(z), excel=excel if excel == zestawy.FILTR else zestawy.wersja(excel))
+    plik, d = k.zrob_raport(cfg, _okres(z), excel=zestawy.wersja(z.get("excel")))
     with open(plik, "rb") as fh:
         return {"plik": {"nazwa": os.path.basename(plik), "b64": _b64(fh.read())},
                 "info": f"Raport gotowy, okres: {_opis_okresu(_okres(z))}. Kopia jest też w {os.path.dirname(plik)}."}
@@ -490,7 +489,8 @@ def rozsylka_zapisz(k, cfg, z):
         return {"ostrzezenie": "Zapisano, ale usługa KSeF nie działa, więc nic nie wyjdzie samo, dopóki jej nie uruchomisz (dział Usługa)."}
     if o["kiedy"] == "od_razu":
         return {"info": f"Zapisano. Nowe faktury będą wychodzić do {o['adres']} od razu po ich odebraniu. Starsze wyślesz przyciskiem Wyślij teraz."}
-    return {"info": f"Zapisano. Pierwszy e-mail do {o['adres']}: {poczta.nastepny_termin(o, k._teraz(cfg)):%Y-%m-%d %H:%M}."
+    t = poczta.nastepny_termin(o, k._teraz(cfg))
+    return {"info": f"Zapisano. Pierwszy e-mail do {o['adres']}: {t:%Y-%m-%d %H:%M}" + (f", okres raportu: {_opis_okresu(poczta.okres_raportu(o, t))}." if o["co"] != "faktury" else ".")
             + (" Starsze faktury wyślesz przyciskiem Wyślij teraz." if o["co"] == "faktury" else "")}
 
 
@@ -502,7 +502,7 @@ def rozsylka_usun(k, cfg, z):
 
 @akcja
 def rozsylka_teraz(k, cfg, z):
-    ile, o = rozsylka.wyslij_teraz(k, cfg, z.get("id"), _okres(z), z.get("nowe") is True)
+    ile, o = rozsylka.wyslij_teraz(k, cfg, z.get("id"), _okres(z), z.get("nowe") is True, z.get("okres_odbiorcy") is True)
     if o["co"] != "faktury":
         return {"info": f"Wysłano raport {o['excel']} do {o['adres']}" + (f", faktur: {ile}." if o["co"] == "raport_faktury" else ".")}
     return {"info": f"Wysłano do {o['adres']}, faktur: {ile}."} if ile else {"ostrzezenie": "Nie ma faktur do wysłania dla tego odbiorcy, więc nic nie wysłano."}

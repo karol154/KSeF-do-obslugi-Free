@@ -29,7 +29,9 @@ FORMATY = ("pdf", "xml", "csv")
 KIEDY = {"od_razu": "Od razu po odebraniu faktury", "codziennie": "Codziennie", "co_tydzien": "Co tydzień",
          "co_miesiac": "Co miesiąc", "nie": "Tylko ręcznie"}
 DOMYSLNE = {"adres": "", "co": "faktury", "pdf": True, "xml": True, "csv": False, "odebrane": True, "wyslane": False, "nip": None, "kiedy": "od_razu", "excel": zestawy.DOMYSLNA,
+            "okres": "", "okres_od": "", "okres_do": "",
             **{x: poczta.AUTO_DOMYSLNE[x] for x in ("godzina", "dzien_tygodnia", "dzien_miesiaca")}}
+OKRESY = {**poczta.OKRESY, "dni": "Od dnia do dnia"}
 MAKS_ODBIORCOW = 30
 CO_S = 60
 LUZEM = 10                          # więcej faktur w jednym e-mailu: jeden plik ZIP zamiast dziesiątek załączników
@@ -66,9 +68,10 @@ def _blokada(k, cfg, nazwa, czekaj=True):
 
 
 def _czytaj(k, cfg) -> list[dict]:
-    """Odbiorca zapisany w wersji do 1z nie ma wybranej wersji raportu: dostaje Excel_1, czyli te same zakładki co dotąd."""
+    """Odbiorca zapisany w wersji do 1z nie ma wybranej wersji raportu: dostaje Excel_1, czyli te same zakładki co dotąd.
+    Zapisany w wersji do 2s nie ma okresu raportu: dostaje ten, który wynikał z częstotliwości."""
     l = [{**o, "co": "faktury"} for o in k.app.czytaj_json(_p(k, cfg, PLIK), [])] + k.app.czytaj_json(_p(k, cfg, PLIK_RAPORTU), [])
-    return [{"excel": zestawy.DOMYSLNA, **o} for o in l]
+    return [{"excel": zestawy.DOMYSLNA, "okres_od": "", "okres_do": "", **o, "okres": o.get("okres") or poczta.okres_domyslny(o["kiedy"])} for o in l]
 
 
 def _zapisz_plik(k, cfg, nazwa, dane):
@@ -152,6 +155,15 @@ def sprawdz_odbiorce(z: dict) -> dict:
         t = poczta.sprawdz_auto({"godzina": o["godzina"], "dzien_tygodnia": o["dzien_tygodnia"], "dzien_miesiaca": o["dzien_miesiaca"]})
     except ValueError as e:
         raise ValueError(str(e).replace("raportu", "wysyłania")) from None
+    o["okres"] = o["okres"] if o["co"] != "faktury" and o["okres"] else poczta.okres_domyslny(o["kiedy"])       # same faktury nie mają okresu
+    if not isinstance(o["okres"], str) or o["okres"] not in OKRESY:
+        raise ValueError("Nieznany okres raportu")
+    if o["okres"] != "dni":
+        o["okres_od"] = o["okres_do"] = ""
+    elif not all(isinstance(o[x], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", o[x], re.ASCII) for x in ("okres_od", "okres_do")):
+        raise ValueError("Podaj okres raportu: od dnia i do dnia")
+    else:
+        analizy.okres_poprawny(f"{o['okres_od']}..{o['okres_do']}")
     return {**o, **{x: t[x] for x in ("godzina", "dzien_tygodnia", "dzien_miesiaca")}}
 
 
@@ -171,13 +183,21 @@ def zapisz(k, cfg, z) -> dict:
         if stary:
             st = s.get(ident) or _nowy_stan(k, cfg, stary)
             ten_sam = stary["adres"] == o["adres"]
-            czekaja = set() if not ten_sam or stary["kiedy"] == "nie" != o["kiedy"] else {f["klucz"] for f in _nowe(k, cfg, stary, st)}
+            nowy_zakres = o["co"] != "faktury" != stary["co"] and any(stary[x] != o[x] for x in ("okres", "okres_od", "okres_do", "kiedy", "dzien_tygodnia", "dzien_miesiaca"))
+            dotad = {f["klucz"] for f in _nowe(k, cfg, stary, st)}
+            czekaja = set() if not ten_sam or stary["kiedy"] == "nie" != o["kiedy"] else dotad
             if not ten_sam or stary["co"] != o["co"]:
                 n = _nowy_stan(k, cfg, o)
                 st = {**n, "wyslano": st["wyslano"], "ile": st["ile"], "zrobione": sorted((set(st["zrobione"]) | set(n["zrobione"])) - czekaja),
-                      **{x: st[x] for x in ("ujete", "ujete_od") if x in st}} if ten_sam else n
+                      **{x: st[x] for x in ("ujete", "ujete_od") if x in st and stary["co"] != "faktury"}} if ten_sam else n
             elif o["co"] == "faktury":
                 st["zrobione"] += [f["klucz"] for f in _nowe(k, cfg, o, st) if f["klucz"] not in czekaja]
+            elif o["co"] == "raport_faktury" and nowy_zakres:       # szerszy okres nie wysyła sam faktur, które dotąd go nie dotyczyły
+                st["zrobione"] += [f["klucz"] for f in _nowe(k, cfg, o, st) if f["klucz"] not in dotad]
+            if ten_sam and nowy_zakres:                             # ani nie daje dodatkowego raportu z dni, których dotąd raporty nie dotyczyły
+                od = _ujete_od(st)
+                poza = _faktury(k, cfg, DOMYSLNE, lambda f: f["data"] and f["data"] >= od and not poczta.w_zakresie(stary, f["data"]))
+                st["ujete"] = sorted({*(st.get("ujete") or []), *(f["numer_ksef"] for f in poza)})
             if any(stary[x] != o[x] for x in ("kiedy", "godzina", "dzien_tygodnia", "dzien_miesiaca")):
                 st.setdefault("ujete_od", _ujete_od(st))
                 st["od"] = _iso(k, cfg)
@@ -239,7 +259,8 @@ def _poczatek(k, cfg, o) -> str | None:
     if o["co"] != "raport_faktury":
         return None
     teraz = k._teraz(cfg)
-    return poczta.okres_raportu(o, poczta.nastepny_termin(o, teraz) or teraz + dt.timedelta(days=1)) + "-01"
+    od = analizy.granice(poczta.okres_raportu(o, poczta.nastepny_termin(o, teraz) or teraz + dt.timedelta(days=1)))[0]
+    return str(od or "2000-01-01")                  # wszystkie faktury: całe archiwum
 
 
 def _nowy_stan(k, cfg, o, od_dnia=None) -> dict:
@@ -287,10 +308,13 @@ def zamkniete_do(okres: str | None, termin: dt.datetime, w_terminie: bool) -> st
     return str(od if w_terminie or do >= termin.date() else do + dt.timedelta(days=1))
 
 
-def pominiete(k, cfg, st, koniec: str) -> list[tuple[str, str]]:
-    """[(dzień, numer KSeF)] faktur sprzed dnia koniec, których nie było w żadnym raporcie tej pozycji."""
+def pominiete(k, cfg, st, koniec: str, o: dict | None = None) -> list[tuple[str, str]]:
+    """[(dzień, numer KSeF)] faktur sprzed dnia koniec, których nie było w żadnym raporcie tej pozycji. o: odbiorca, liczą się tylko dni
+    z okresów jego raportów. Stały zakres dni nic nie nadrabia, bo każdy następny raport obejmuje go w całości."""
+    if o and o["okres"] == "dni":
+        return []
     ujete, od = set(st.get("ujete") or []), _ujete_od(st)
-    return [(f["data"], f["numer_ksef"]) for f in _faktury(k, cfg, DOMYSLNE, lambda f: f["data"] and od <= f["data"] < koniec and f["numer_ksef"] not in ujete)]
+    return [(f["data"], f["numer_ksef"]) for f in _faktury(k, cfg, DOMYSLNE, lambda f: f["data"] and od <= f["data"] < koniec and f["numer_ksef"] not in ujete and (not o or poczta.w_zakresie(o, f["data"])))]
 
 
 def ujmij(st, numery, okres: str | None):
@@ -350,7 +374,7 @@ def _nowe(k, cfg, o, st) -> list[dict]:
     if o["co"] == "raport":
         return []
     zrobione, od = set(st["zrobione"]), st.get("od_faktur") or _z_zapasem(st)
-    return _faktury(k, cfg, o, lambda f: f["klucz"] not in zrobione and (not f["data"] or f["data"] >= od))
+    return _faktury(k, cfg, o, lambda f: f["klucz"] not in zrobione and (not f["data"] or f["data"] >= od and poczta.w_zakresie(o, f["data"])))
 
 
 def _z_okresu(k, cfg, o, okres) -> list[dict]:
@@ -553,7 +577,7 @@ def sprawdz(k, cfg):
                     pom = []
                     if o["co"] != "faktury" and (t or o["kiedy"] != "nie" and po_nowym_odbiorze(st, odbior)):
                         chwila = dt.datetime.fromisoformat(t or st["zalatwiony"])
-                        pom = pominiete(k, cfg, st, zamkniete_do(poczta.okres_raportu(o, chwila), chwila, bool(t)))
+                        pom = pominiete(k, cfg, st, zamkniete_do(poczta.okres_raportu(o, chwila), chwila, bool(t)), o)
                         if not t and not pom:
                             st["po_odbiorze"] = odbior
                     if pom or t is not None and ((f := _nowe(k, cfg, o, st)) or t):
@@ -564,11 +588,11 @@ def sprawdz(k, cfg):
                     ile = _wyslij(k, cfg, u, o, f)
                 else:
                     glowny, ile = poczta.okres_raportu(o, dt.datetime.fromisoformat(t)) if t else "", 0
-                    for okres in sorted({d[:7] for d, _ in pom}) + [glowny] * bool(t):       # najpierw miesiące, do których doszły spóźnione faktury
-                        koniec = analizy.granice(okres)[1].isoformat()          # faktury z następnego miesiąca pójdą z jego raportem
+                    for okres in poczta.okresy_dodatkowe(o, [d for d, _ in pom]) + [glowny] * bool(t):       # najpierw okresy, do których doszły spóźnione faktury
+                        koniec = str(analizy.granice(okres)[1] or "9999")        # faktury z następnego okresu pójdą z jego raportem
                         teraz_ida, f = [x for x in f if x["data"] <= koniec], [x for x in f if x["data"] > koniec]
                         byl = raport_byl and okres == glowny
-                        ile += _wyslij_z_raportem(k, cfg, o, teraz_ida, okres, t if okres == glowny else "", byl, pamiec, [n for d, n in pom if d[:7] == okres])["faktur"]
+                        ile += _wyslij_z_raportem(k, cfg, o, teraz_ida, okres, t if okres == glowny else "", byl, pamiec, [n for d, n in pom if d <= koniec] if okres != glowny else [])["faktur"]
                         if not byl:
                             print(f"[{k._teraz(cfg):%Y-%m-%d %H:%M}] raport {okres} wysłany e-mailem -> {o['adres']}", flush=True)
                 _wynik(k, cfg, o, ile, termin=t, wyszlo=o["co"] != "faktury", po_odbiorze=odbior)
@@ -579,15 +603,17 @@ def sprawdz(k, cfg):
                 print(f"[{k._teraz(cfg):%Y-%m-%d %H:%M}] e-mail do {o['adres']} nie wyszedł: {e}", flush=True)
 
 
-def wyslij_teraz(k, cfg, ident, okres=None, nowe=True) -> tuple[int, dict]:
+def wyslij_teraz(k, cfg, ident, okres=None, nowe=True, okres_odbiorcy=False) -> tuple[int, dict]:
     """Przycisk w oknie: raport (i wszystkie faktury) za okres, a przy samych fakturach jeszcze niewysłane temu odbiorcy albo wszystkie z okresu.
-    Zwraca (liczba faktur, odbiorca)."""
+    okres_odbiorcy: raport za okres ustawiony u odbiorcy, taki jak z dzisiejszego terminu. Zwraca (liczba faktur, odbiorca)."""
     u = k._poczta_gotowa(cfg)
     with _blokada(k, cfg, ".blokada_rozsylki"):
         with _blokada(k, cfg, ".blokada"), _zmiana(k, cfg) as (l, s):
             o = next((x for x in l if x["id"] == ident), None)
             if not o:
                 raise ValueError("Tego odbiorcy już nie ma na liście")
+            if okres_odbiorcy and o["co"] != "faktury":
+                okres = poczta.okres_raportu(o, k._teraz(cfg))
             st = s[ident] = s.get(ident) or _nowy_stan(k, cfg, o)
             f = [] if o["co"] == "raport" else _nowe(k, cfg, o, st) if nowe and o["co"] == "faktury" else _z_okresu(k, cfg, o, okres)
         try:
@@ -607,5 +633,6 @@ def info(k, cfg) -> list[dict]:
         st = s.get(o["id"]) or {}
         t = poczta.nastepny_termin(o, k._teraz(cfg))
         wynik.append({**o, "czeka": len(_nowe(k, cfg, o, st)) if st else 0, "nastepny": f"{t:%Y-%m-%d %H:%M}" if t else "",
+                      "nastepny_okres": poczta.okres_raportu(o, t) or "" if t else "", "okres_teraz": poczta.okres_raportu(o, k._teraz(cfg)) or "",
                       **{x: st.get(x, "") for x in ("wyslano", "ile", "blad")}})
     return wynik

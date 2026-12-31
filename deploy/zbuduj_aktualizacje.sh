@@ -33,6 +33,15 @@ if ! KSEF_BEZ_APT=1 bash "$T/ksef-app/deploy/install.sh" > /var/log/ksef-aktuali
   tail -20 /var/log/ksef-aktualizacja.log; echo "BŁĄD aktualizacji. Pełny zapis: /var/log/ksef-aktualizacja.log"
   [ ! -x /usr/local/sbin/ksef-wersja ] || echo "Zapisane poprzednie wersje pokaże:  sudo ksef-wersja"; exit 1
 fi
+# serwer instalowany bez pendrive'a mógł nie mieć modułu dysków; bez internetu aktualizacja i tak jest udana
+if [ -d /usr/share/cockpit ] && [ ! -d /usr/share/cockpit/storaged ]; then
+  echo "Doinstalowuję zarządzanie dyskami w Cockpicie..."
+  export DEBIAN_FRONTEND=noninteractive; L=/var/log/ksef-aktualizacja.log
+  O="-o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o DPkg::Lock::Timeout=60"
+  { apt-get $O update && apt-get $O install -y --no-install-recommends cockpit-storaged && systemctl enable --now udisks2; } </dev/null >> "$L" 2>&1 || true
+  [ -d /usr/share/cockpit/storaged ] || echo "UWAGA: nie udało się (potrzebny jest internet). Później jako root:  apt install cockpit-storaged"
+fi
+[ ! -d /usr/share/cockpit/storaged ] || echo "Dyski: Cockpit, w menu po lewej Przechowywanie danych."
 bash /opt/ksef-app/deploy/sprawdz_uprawnienia.sh | grep -E "BŁĄD|WYNIK" || true
 echo; echo "GOTOWE. Działa $WERSJA. Odśwież Cockpit w przeglądarce (F5) i wybierz KSeF w menu po lewej."
 echo "Powrót do poprzedniej wersji: sudo ksef-wersja   (samo polecenie pokazuje listę)"

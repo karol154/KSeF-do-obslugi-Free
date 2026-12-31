@@ -273,7 +273,43 @@ def zalegly_termin(a: dict, od: str | None, stan: dict, teraz: dt.datetime) -> d
     return t
 
 
-def okres_raportu(a: dict, termin: dt.datetime) -> str:
+# Okres raportu w harmonogramie na serwerze i u odbiorcy e-maila. Odbiorca ma jeszcze "dni": stały zakres okres_od–okres_do.
+OKRESY = {"biezacy": "Bieżący miesiąc", "poprzedni": "Poprzedni miesiąc", "dzis": "Dzień raportu", "wczoraj": "Poprzedni dzień",
+          "7": "Ostatnie 7 dni", "rok": "Bieżący rok", "wszystko": "Wszystkie faktury"}
+
+
+def okres_domyslny(kiedy: str) -> str:
+    """Okres odbiorcy, który go nie wybrał (wersje do 2s): miesięczny raport za poprzedni miesiąc, każdy inny za bieżący."""
+    return "poprzedni" if kiedy == "co_miesiac" else "biezacy"
+
+
+def okres_raportu(p: dict, termin: dt.datetime) -> str | None:
+    """Okres raportu z danego terminu. Bieżący miesiąc i rok liczą się od dnia przed terminem: pierwszego dnia miesiąca wychodzi cały
+    poprzedni miesiąc, a nie pusty nowy. Ostatnie 7 dni to pełne dni przed dniem raportu: z dniem raportu dzień sprzed tygodnia
+    wypadałby z raportu tygodniowego, a dzisiejszy byłby niepełny."""
     d = termin.date()
-    d = d.replace(day=1) - dt.timedelta(days=1) if a["kiedy"] == "co_miesiac" else d - dt.timedelta(days=1)
-    return f"{d:%Y-%m}"
+    przed, o = d - dt.timedelta(days=1), p.get("okres") or okres_domyslny(p["kiedy"])
+    if o == "dni":
+        return f"{p['okres_od']}..{p['okres_do']}"
+    return {"biezacy": f"{przed:%Y-%m}", "poprzedni": f"{d.replace(day=1) - dt.timedelta(days=1):%Y-%m}", "dzis": f"{d}..{d}", "wczoraj": f"{przed}..{przed}",
+            "7": f"{d - dt.timedelta(days=7)}..{przed}", "rok": f"{przed:%Y}", "wszystko": None}[o]
+
+
+def okresy_dodatkowe(p: dict, dni: list[str]) -> list[str]:
+    """Okresy raportów, które nadrobią faktury z tych dni: całe miesiące, całe lata albo dni od pierwszego do ostatniego."""
+    if not dni:
+        return []
+    if p["okres"] in ("biezacy", "poprzedni"):
+        return sorted({d[:7] for d in dni})
+    return sorted({d[:4] for d in dni}) if p["okres"] == "rok" else [f"{min(dni)}..{max(dni)}"]
+
+
+def w_zakresie(p: dict, dzien: str) -> bool:
+    """Czy faktura z tego dnia należy do okresu któregoś raportu. Przy krótkich okresach zależy to od harmonogramu: raport co tydzień
+    z samego dnia raportu nie dotyczy faktur z pozostałych dni tygodnia."""
+    if p["okres"] == "dni":
+        return p["okres_od"] <= dzien <= p["okres_do"]
+    if p["okres"] not in ("dzis", "wczoraj", "7") or p["kiedy"] == "nie":
+        return True
+    d = dt.date.fromisoformat(dzien)
+    return any(_pasuje(p, d + dt.timedelta(days=i)) for i in {"dzis": (0,), "wczoraj": (1,), "7": range(1, 8)}[p["okres"]])

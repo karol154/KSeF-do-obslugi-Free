@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from openpyxl.styles import Alignment, PatternFill
 
-from . import analizy
+from . import analizy, antyscam
 from .analizy import DATA, KWOTA
 from .oznaczenia import BEZ_KATEGORII, DO_ZAPLATY, OPLACONA
 
@@ -17,7 +17,6 @@ TYTUL = "Zestawienie"
 KOLUMNY = [("Numer KSeF", None, 38), ("Numer faktury", None, 26), ("Data wpływu do KSeF", DATA, 13), ("Dostawca", None, 36), ("NIP", None, 15),
            ("Kategoria kosztu", None, 20), ("Kwota netto", KWOTA, 15), ("Kwota VAT", KWOTA, 14), ("Kwota brutto", KWOTA, 15), ("Waluta", None, 9),
            ("Termin płatności", DATA, 13), ("Status", None, 13), ("Do terminu", None, 20)]
-NOWY = PatternFill("solid", fgColor="FFF2CC")
 PO_TERMINIE = PatternFill("solid", fgColor="F8D7DA")
 
 
@@ -48,12 +47,14 @@ def podzial(faktury, klucz, brak, kolejnosc=()) -> list[tuple]:
     return wynik if kolejnosc else sorted(wynik, key=lambda x: (x[0] == brak, -x[2], x[0]))
 
 
-def arkusz(wb, faktury, opis: str, dzis: dt.date, uwaga: str = ""):
+def arkusz(wb, faktury, opis: str, dzis: dt.date, uwaga: str = "", ostrzezenia: set | None = None, filtr_od: dt.date | None = None):
+    """ostrzezenia: numery KSeF znalezione przez filtr Anty-scam (od 2p; w 2o tylko duplikaty); None, gdy filtr jest wyłączony. Jeden kolor dla wszystkich kryteriów, także nowego dostawcy (od 2q)."""
     ws, zle = wb.create_sheet(TYTUL), sum(f["sha_zgodny"] == "NIE" for f in faktury)
     analizy._tytul(ws, "Zestawienie odebranych faktur", [
         f"{opis} Kwoty w walucie faktury.",
         "Kategorię wybiera się w oknie programu, dział Faktury i raport. Status wynika z faktury: Opłacona, gdy tak oznaczył ją wystawca albo wpisał nadpłatę, Do zapłaty, gdy jest termin, a nie ma oznaczenia zapłaty. Puste pole: faktura nie podaje ani terminu, ani zapłaty, albo jej kwota to 0.",
-        f"Kolory: dostawca żółty = nowy (dział Anty-scam), termin czerwony = minął (stan na {dzis}).",
+        f"Kolory: termin czerwony = minął (stan na {dzis})"
+        + (f", cała pozycja pomarańczowa = ostrzeżenie Anty-scam{f' (sprawdzane faktury od {filtr_od})' if filtr_od else ''}, powód jest w zakładce Anty-scam i na liście faktur w oknie." if ostrzezenia is not None else "."),
         *([f"UWAGA: pliki faktur na serwerze inne niż w KSeF: {zle}. Zobacz listę w dziale Faktury i raport, oznaczenie NIEZGODNA."] if zle else []),
         *([f"UWAGA: {uwaga}"] if uwaga else [])])
     analizy._szerokosci(ws, *(k[2] for k in KOLUMNY))
@@ -70,7 +71,9 @@ def arkusz(wb, faktury, opis: str, dzis: dt.date, uwaga: str = ""):
     h = analizy._tabela(ws, ws.max_row + 2, [k[:2] for k in KOLUMNY], wiersze)
     ws.row_dimensions[h].height = 32
     for i, f in enumerate(lista, h + 1):
-        for kol, kolor, czy in ((4, NOWY, f["nowy_dostawca"]), (11, PO_TERMINIE, po_terminie(f, dzis)), (13, PO_TERMINIE, po_terminie(f, dzis))):
+        if f["numer_ksef"] in (ostrzezenia or ()):
+            antyscam.zaznacz(ws, i, len(KOLUMNY))
+        for kol, kolor, czy in ((11, PO_TERMINIE, po_terminie(f, dzis)), (13, PO_TERMINIE, po_terminie(f, dzis))):
             if czy:
                 ws.cell(i, kol).fill = kolor
     kon = h + len(lista)

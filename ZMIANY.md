@@ -4,6 +4,49 @@ Najnowsza wersja u góry. W oknie wersje nazywają się Free_1w, Free_1x… W na
 Darmowa, bo po niej numer rozpoznają starsze wersje programu. Numer jest też w `ksef/__init__.py`
 (`__version__`), a nową wersję wydaje `deploy/wydaj.sh`. Pełna wersja programu ma osobną numerację (8, 9…).
 
+## Darmowa 2t (2026-12-31)
+- Każdy odbiorca raportu w części Wysyłanie e-mailem ma własny okres raportu: bieżący miesiąc, poprzedni miesiąc, dzień raportu, poprzedni dzień, ostatnie 7 dni, od dnia do dnia, bieżący rok albo wszystkie faktury. Ustawiasz go przyciskiem Dodaj odbiorcę albo Zmień.
+- Na liście odbiorców widać wybrany okres, a przy terminie, za jakie dni będzie następny raport.
+- Wyślij teraz podpowiada okres ustawiony u odbiorcy. Można wybrać inny.
+- Dotychczasowi odbiorcy dostają raporty za ten sam okres co wcześniej: miesięczny za poprzedni miesiąc, codzienny i tygodniowy za bieżący.
+- Odbiorca raportu i faktur dostaje faktury z dni, których dotyczą jego raporty. Po zmianie okresu na dłuższy starsze faktury nie wychodzą same.
+- Odbiorca samych faktur nie ma okresu: dostaje każdą nową fakturę, tak jak dotąd.
+- Po powrocie do wersji 2s okres znowu zależy od częstotliwości. Wybór wraca po ponownej aktualizacji.
+
+## Darmowa 2s (2026-12-31)
+- Zakładka Przelewy: liczba faktur z ostrzeżeniem Anty-scam nad tabelą obejmuje też część „Do wyjaśnienia, nie do przelewu”, np. „8, w tym 1 do wyjaśnienia, na dole”. Dzięki temu zgadza się z liczbą podświetlonych pozycji i z Zestawieniem.
+
+## Darmowa 2r (2026-12-31)
+- W zakładce Przelewy rachunek inny niż wcześniej jest znowu czerwony, tak jak przed wersją 2q. Czerwone są też, jak dotąd, miniony termin i brak rachunku. Reszta wiersza z ostrzeżeniem zostaje jasnopomarańczowa.
+
+## Darmowa 2q (2026-12-31)
+- Zakładka Anty-scam w raporcie Excel ma znowu kolory sprzed wersji 2p: żółte jest tylko kryterium, które zadziałało.
+- W zakładkach Zestawienie i Przelewy faktura z ostrzeżeniem ma cały wiersz w jednym, jaśniejszym pomarańczowym kolorze, bez względu na kryterium. Nie ma już osobnego żółtego dla nowego dostawcy ani czerwonego dla zmienionego rachunku. Powód jest w zakładce Anty-scam i w kolumnie Anty-scam w Przelewach.
+- Czerwony zostaje dla minionego terminu i dla braku rachunku na fakturze.
+- Poprawka: w zakładce Przelewy kolor mają też faktury z ostrzeżeniem w części „Do wyjaśnienia, nie do przelewu”. Wcześniej go tam nie było.
+- Nad tabelą w zakładce Przelewy jest opis kolorów.
+
+## Darmowa 2p (2026-12-31)
+- Każda faktura z ostrzeżeniem Anty-scam jest w raporcie Excel wyróżniona kolorem: cała pozycja jest pomarańczowa. Dotyczy to wszystkich kryteriów, także możliwego duplikatu.
+- Kolor jest w zakładkach Anty-scam, Zestawienie i Przelewy. W zakładce Anty-scam ciemniejszy pomarańczowy pokazuje, które kryterium zadziałało.
+- Nowy dostawca nadal jest żółty, a miniony termin czerwony, także w pomarańczowej pozycji. Opis kolorów jest nad tabelą w Zestawieniu.
+- Kolor znika po kliknięciu Sprawdzone przy fakturze albo po wyłączeniu kryterium w filtrze.
+
+## Darmowa 2o (2026-12-31)
+- Możliwy duplikat jest podświetlony także w zakładce Zestawienie: numer faktury i kwota brutto mają kolor pomarańczowy. Wcześniej był oznaczony tylko w zakładce Anty-scam.
+- Kolor ma faktura przyjęta później, ta sama co w zakładce Anty-scam. Znika po kliknięciu Sprawdzone albo po wyłączeniu kryterium „Możliwy duplikat”.
+
+## Darmowa 2n (2026-12-31)
+- Zakładka Anty-scam w raporcie Excel pokazuje tylko faktury z okresu raportu. Wcześniej były w niej wszystkie niezapłacone faktury, także z innych miesięcy.
+- Program nadal porównuje te faktury z wcześniejszymi, więc zmianę konta, zmianę NIP i duplikat wykrywa tak samo. Ostrzeżenia przy fakturach z innych okresów są na liście w dziale Faktury i raport.
+- W dziale Anty-scam nie ma już przycisku Pobierz raport Excel. Raport pobiera się w dziale Faktury i raport. Ustawienie „Sprawdzaj faktury z okresu” działa bez zmian.
+- Gdy okres raportu sięga dalej niż okres ustawiony w filtrze, zakładka podaje, ilu niezapłaconych faktur filtr nie sprawdził.
+- Tak samo działają raporty z harmonogramu i raporty e-mailem.
+
+## Darmowa 2m (2026-12-31)
+- Instalator dodaje do Cockpita zarządzanie dyskami: pozycja Przechowywanie danych w menu po lewej. Widać tam wszystkie dyski serwera i wolne miejsce, można też sformatować nowy dysk na faktury. Do zmian potrzebne jest konto z prawami administratora.
+- Gdy na serwerze brakuje tego modułu, aktualizacja sama go doinstaluje. Potrzebny jest do tego internet, a bez niego program i tak się zaktualizuje.
+
 ## Darmowa 2l (2026-12-31)
 - Poprawka w zakładce Biała lista VAT: nietypowy znak w nazwie firmy z wykazu Ministerstwa Finansów nie zatrzymuje już całego raportu Excel.
 - Gdy zapamiętane odpowiedzi z danego dnia są uszkodzone, program pyta o te firmy jeszcze raz, a raport powstaje normalnie.

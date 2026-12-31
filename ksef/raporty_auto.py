@@ -14,10 +14,10 @@ from . import nosnik, poczta, rozsylka, zestawy
 
 PLIK, PLIK_STANU, FOLDER = "raporty_harmonogram.json", "raporty_harmonogram_stan.json", "RAPORTY"
 KIEDY = {x: poczta.KIEDY[x] for x in ("codziennie", "co_tydzien", "co_miesiac")}
-OKRESY = {"biezacy": "Bieżący miesiąc", "poprzedni": "Poprzedni miesiąc", "dzis": "Dzień raportu", "wczoraj": "Poprzedni dzień",
-          "7": "Ostatnie 7 dni", "rok": "Bieżący rok", "wszystko": "Wszystkie faktury"}
+OKRESY, okres, okresy_dodatkowe = poczta.OKRESY, poczta.okres_raportu, poczta.okresy_dodatkowe      # wspólne z odbiorcami e-maili
 DOMYSLNE = {"excel": zestawy.DOMYSLNA, "okres": "biezacy", "kiedy": "codziennie", "godzina": "16:00", "dzien_tygodnia": 1, "dzien_miesiaca": 1}
 MAKS_POZYCJI = 10
+# „Anty-scam” w nazwie: raporty pobrane w dziale Anty-scam do wersji 2m
 _NAZWA = re.compile(r"(?:raport_KSeF|wykaz_faktur_KSeF)(?:_(Excel_\d|Anty-scam))?_(wszystko|\d{4}(?:-\d\d(?:-\d\d_\d{4}-\d\d-\d\d)?)?)_(\d{8}_\d{4})\.(?:xlsx|csv)", re.ASCII)
 
 
@@ -33,25 +33,6 @@ def sprawdz_pozycje(z) -> dict:
         raise ValueError("Nieznana częstotliwość raportu")
     a = poczta.sprawdz_auto({x: p[x] for x in ("kiedy", "godzina", "dzien_tygodnia", "dzien_miesiaca")})
     return {**p, **{x: a[x] for x in ("godzina", "dzien_tygodnia", "dzien_miesiaca")}}
-
-
-def okres(p: dict, termin: dt.datetime) -> str | None:
-    """Okres raportu z danego terminu. Bieżący miesiąc i rok liczą się od dnia przed terminem, tak jak w raporcie e-mailem:
-    pierwszego dnia miesiąca wychodzi cały poprzedni miesiąc, a nie pusty nowy. Ostatnie 7 dni to pełne dni przed dniem raportu:
-    z dniem raportu dzień sprzed tygodnia wypadałby z raportu tygodniowego, a dzisiejszy byłby niepełny."""
-    d = termin.date()
-    przed = d - dt.timedelta(days=1)
-    return {"biezacy": f"{przed:%Y-%m}", "poprzedni": f"{d.replace(day=1) - dt.timedelta(days=1):%Y-%m}", "dzis": f"{d}..{d}", "wczoraj": f"{przed}..{przed}",
-            "7": f"{d - dt.timedelta(days=7)}..{przed}", "rok": f"{przed:%Y}", "wszystko": None}[p["okres"]]
-
-
-def okresy_dodatkowe(p: dict, dni: list[str]) -> list[str]:
-    """Okresy raportów, które nadrobią faktury z tych dni: całe miesiące, całe lata albo dni od pierwszego do ostatniego."""
-    if not dni:
-        return []
-    if p["okres"] in ("biezacy", "poprzedni"):
-        return sorted({d[:7] for d in dni})
-    return sorted({d[:4] for d in dni}) if p["okres"] == "rok" else [f"{min(dni)}..{max(dni)}"]
 
 
 def _json(k, cfg, plik, brak):

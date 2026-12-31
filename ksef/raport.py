@@ -180,7 +180,7 @@ def numery(katalog_odebrane: str, foldery: dict) -> set[str]:
 
 def zapisz_xlsx(dane: dict, sciezka: str, okres: str | None, firma: dict | None, srodowisko="prod", zakladki=None, progi=None):
     """zakladki: nazwy z zestawy.ZAKLADKI, progi: {"dni", "spadek"} alertów. dane: "odebrane" faktury z okresu (z zbierz, dla Odebrane i Stawki VAT
-    ze stawki=True), "historia" z zbierz(do_filtra=True) dla Anty-scam i Przelewów, "archiwum" wszystkie faktury dla Dostawcy i Alerty,
+    ze stawki=True), "historia" z zbierz(do_filtra=True) do porównań w Zestawieniu (kolor), Anty-scam i Przelewach, "archiwum" wszystkie faktury dla Dostawcy i Alerty,
     "biala_lista" wynik biala_lista.sprawdz()."""
     wb, dzis, o = Workbook(), dt.date.today(), dane["odebrane"]
     wb.remove(wb.active)
@@ -192,9 +192,12 @@ def zapisz_xlsx(dane: dict, sciezka: str, okres: str | None, firma: dict | None,
     opis_firmy = f"Firma: {firma_opis}." + (f" Środowisko KSeF: {srodowisko}, to nie są prawdziwe faktury." if srodowisko != "prod" else "")
     opis = f"Okres: {okres_opis} (według daty przyjęcia w KSeF). {opis_firmy}"
     if zestawienie.TYTUL in zakladki:
-        zestawienie.arkusz(wb, o, opis, dzis, z_kwotami)
+        filtr = dane.get("filtr") or antyscam.FILTR
+        wlaczony = any(filtr[k] for k in antyscam.KRYTERIA)
+        ostrzezenia = {f["numer_ksef"] for f in dane["historia"] if f.get("alerty")} if "historia" in dane and wlaczony else None
+        zestawienie.arkusz(wb, o, opis, dzis, z_kwotami, ostrzezenia, dane.get("filtr_od"))
     if antyscam.TYTUL in zakladki:
-        antyscam.arkusz(wb, dane.get("historia", []), opis_firmy, dzis, dane.get("filtr"), dane.get("historia_uwaga", ""))
+        antyscam.arkusz(wb, dane.get("historia", []), o, opis, dzis, dane.get("filtr"), uwaga)
     if biala_lista.TYTUL in zakladki:
         biala_lista.arkusz(wb, o, dane.get("biala_lista"), opis, uwaga, srodowisko)
     if "Podsumowanie" in zakladki:
