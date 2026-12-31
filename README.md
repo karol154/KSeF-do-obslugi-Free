@@ -56,7 +56,12 @@ Kopia maszyny zawiera faktury oraz token albo certyfikat, więc ją chroń.
 
 ### Bez internetu
 
-Instalator `ksef-darmowa.sh`, który działa z pendrive'a i bez internetu, jest za duży na zwykły plik w repozytorium. Będzie w dziale **Releases**.
+Pobierz instalator `ksef-darmowa.sh` (ok. 248 MB) z działu [Releases](https://github.com/karol154/KSeF-do-obslugi-Free/releases/latest). Zawiera program i wszystkie potrzebne pakiety.
+Pendrive (FAT32 albo exFAT) nazwij `KSEF`, skopiuj na niego ten plik, włóż pendrive do serwera i wpisz:
+
+```bash
+su -c 'mount -L KSEF /mnt;sh /mnt/ksef-darmowa.sh'
+```
 
 ## Faktury testowe
 
