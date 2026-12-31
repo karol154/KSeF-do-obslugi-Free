@@ -1,4 +1,4 @@
-# KSeF do obsługi (Free_2k)
+# KSeF do obsługi (Free_2l)
 
 Darmowy program, który sam odbiera z KSeF faktury zakupu Twojej firmy, ostrzega przed podejrzanymi i robi raporty Excel.
 Działa na małym komputerze z Debianem albo w maszynie wirtualnej na Proxmoxie, a obsługujesz go w przeglądarce.

@@ -16,6 +16,7 @@ import re
 import time
 
 import requests
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, PatternFill
 from openpyxl.utils import get_column_letter
 
@@ -32,10 +33,15 @@ UWAGA, OK, INFO, BRAK = "UWAGA", "OK", "Bez uwag, zobacz opis", "NIE SPRAWDZONO"
 KOLORY = {UWAGA: PatternFill("solid", fgColor="F8D7DA"), BRAK: PatternFill("solid", fgColor="FFF2CC")}
 
 
+def _tekst(v) -> str:
+    """Tekst z cudzej odpowiedzi: bez znaków sterujących, których Excel nie przyjmuje, i ograniczonej długości."""
+    return "" if v is None else ILLEGAL_CHARACTERS_RE.sub("", str(v))[:500]
+
+
 class Blad(Exception):
     """dzis: limit wyczerpany, do północy nie ma sensu pytać."""
     def __init__(self, opis, dzis=False):
-        super().__init__(opis)
+        super().__init__(_tekst(opis))
         self.dzis = dzis
 
 
@@ -74,11 +80,29 @@ def _pytaj(sesja, url: str, dzien: str) -> dict:
 def _firma(wpis: dict, wynik: dict) -> dict:
     """Z odpowiedzi tylko to, co trafia do raportu: bez adresów, PESEL i osób."""
     s = (wpis.get("subjects") or [None])[0]
-    d = {"kiedy": wynik.get("requestDateTime") or "", "id": wynik.get("requestId") or "", "jest": bool(s)}
+    d = {"kiedy": _tekst(wynik.get("requestDateTime")), "id": _tekst(wynik.get("requestId")), "jest": bool(s)}
     if s:
-        d.update(nazwa=s.get("name") or "", status=s.get("statusVat") or "", od=s.get("registrationLegalDate") or "", wykreslony=s.get("removalDate") or "",
-                 rachunki=[str(x) for x in s.get("accountNumbers") or []], wirtualne=bool(s.get("hasVirtualAccounts")))
+        d.update(nazwa=_tekst(s.get("name")), status=_tekst(s.get("statusVat")), od=_tekst(s.get("registrationLegalDate")), wykreslony=_tekst(s.get("removalDate")),
+                 rachunki=[_tekst(x) for x in s.get("accountNumbers") or []], wirtualne=bool(s.get("hasVirtualAccounts")))
     return d
+
+
+def _z_pamieci(p, dzien: str, adres: str) -> dict:
+    """Odpowiedzi zapisane dzisiaj. Wpis uszkodzony albo ze znakami, których Excel nie przyjmie, jest pomijany, więc program zapyta o niego jeszcze raz."""
+    if not isinstance(p, dict) or p.get("dzien") != dzien or p.get("adres") != adres:
+        p = {}
+    czysty = lambda x: isinstance(x, str) and x == _tekst(x)
+    slownik = lambda k: p[k] if isinstance(p.get(k), dict) else {}
+
+    def firma(x):
+        return isinstance(x, dict) and isinstance(x.get("jest"), bool) and all(czysty(x.get(k)) for k in ("kiedy", "id")) and (not x["jest"] or (
+            all(czysty(x.get(k)) for k in ("nazwa", "status", "od", "wykreslony")) and isinstance(x.get("wirtualne"), bool)
+            and isinstance(x.get("rachunki"), list) and all(czysty(r) for r in x["rachunki"])))
+
+    def rachunek(x):
+        return isinstance(x, dict) and x.get("jest") in ("TAK", "NIE") and all(czysty(x.get(k)) for k in ("kiedy", "id"))
+    return {"dzien": dzien, "adres": adres, "firmy": {n: x for n, x in slownik("firmy").items() if firma(x)},
+            "rachunki": {n: x for n, x in slownik("rachunki").items() if rachunek(x)}, "blokada": _tekst(p.get("blokada") or ""), "blad": ""}
 
 
 def _nrb(nr: str) -> str:
@@ -100,8 +124,7 @@ def _pary(faktury) -> dict:
 def sprawdz(faktury, pamiec, srodowisko: str, dzis: dt.date) -> dict:
     """Pyta o to, czego nie ma w pamięci z dzisiaj. Zwraca nową pamięć: {"dzien", "adres", "firmy": {NIP: dane}, "rachunki": {"NIP-NRB": TAK/NIE}, "blad", "blokada"}."""
     adres, dzien = _adres(srodowisko), f"{dzis}"
-    p = pamiec if isinstance(pamiec, dict) and pamiec.get("dzien") == dzien and pamiec.get("adres") == adres else {}
-    p = {"dzien": dzien, "adres": adres, "firmy": dict(p.get("firmy") or {}), "rachunki": dict(p.get("rachunki") or {}), "blokada": p.get("blokada") or "", "blad": ""}
+    p = _z_pamieci(pamiec, dzien, adres)
     pary = _pary(faktury)
     nipy = sorted({n for n, _, _ in pary if nipmod.czy_poprawny(n)} - set(p["firmy"]))
     if p["blokada"]:
@@ -130,7 +153,7 @@ def sprawdz(faktury, pamiec, srodowisko: str, dzis: dt.date) -> dict:
             for n, r in wirtualne[:MAKS_RACHUNKOW]:
                 w = zapytanie(f"/check/nip/{n}/bank-account/{r}")
                 if w.get("accountAssigned") in ("TAK", "NIE"):
-                    p["rachunki"][f"{n}-{r}"] = {"jest": w["accountAssigned"], "id": w.get("requestId") or "", "kiedy": w.get("requestDateTime") or ""}
+                    p["rachunki"][f"{n}-{r}"] = {"jest": w["accountAssigned"], "id": _tekst(w.get("requestId")), "kiedy": _tekst(w.get("requestDateTime"))}
             if len(wirtualne) > MAKS_RACHUNKOW:
                 p["blad"] = f"rachunków wirtualnych jest więcej niż {MAKS_RACHUNKOW}, resztę sprawdzi następny raport"
         except Blad as e:

@@ -70,6 +70,13 @@ p, w, n = awaria("drugi", fs); sprawdz("błąd w połowie: pierwsze 30 firm zost
 wynik(fs, p); sprawdz("następny raport pyta tylko o resztę", [x.count(",") + 1 for x in PYT] == [30, 10], PYT)
 p, w, n = awaria("195"); sprawdz("aktualizacja bazy: powtarza raz", n == 2 and w[0]["wynik"] != B.BRAK)
 a = os.environ["KSEF_WYKAZ_URL"]; os.environ["KSEF_WYKAZ_URL"] = "http://127.0.0.1:9"; p, w = wynik(fs[:1]); sprawdz("brak sieci", "brak połączenia" in w[0]["opis"][0], w); os.environ["KSEF_WYKAZ_URL"] = a
+# od 2l: dziwne znaki i uszkodzona pamięć nie zatrzymują raportu
+FIRMY[N[0]]["n"], nazwa = "Al\x01fa\x0b", FIRMY[N[0]]["n"]; p, w = wynik(fs[:1]); FIRMY[N[0]]["n"] = nazwa
+B.arkusz(Workbook(), fs[:1], p, "o"); sprawdz("znaki sterujące w nazwie z wykazu znikają", p["firmy"][N[0]]["nazwa"] == "Alfa" and w[0]["wynik"] != B.BRAK, p)
+dobra = p["firmy"][N[0]]; sprawdz("znaki sterujące w opisie błędu znikają", str(B.Blad("a\x01b")) == "ab")
+for zly in ([1], "x", {N[0]: None}, {N[0]: {}}, {N[0]: 5}, {N[0]: {**dobra, "rachunki": None}}, {N[0]: {**dobra, "nazwa": "A\x01"}}, {N[0]: {**dobra, "id": 7}}):
+    p2, w = wynik(fs[:1], {**p, "firmy": zly}); B.arkusz(Workbook(), fs[:1], p2, "o"); sprawdz(f"uszkodzony wpis w pamięci: pyta jeszcze raz ({str(zly)[:30]})", len(PYT) == 1 and w[0]["wynik"] != B.BRAK, (PYT, w))
+sprawdz("uszkodzone rachunki w pamięci są pomijane", B._z_pamieci({**p, "rachunki": {"a": None, "b": {"jest": "?"}, "c": {"jest": "TAK", "id": "1", "kiedy": "2"}}}, p["dzien"], p["adres"])["rachunki"].keys() == {"c"})
 x = os.environ.pop("KSEF_WYKAZ_URL"); sprawdz("adresy: produkcja i testowy wykaz", B._adres("prod") == "https://wykazpodatnikowvat.mf.gov.pl/api" and "-test." in B._adres("test") and B._adres("demo") == B._adres("test")); os.environ["KSEF_WYKAZ_URL"] = x
 
 # cały raport z okna
