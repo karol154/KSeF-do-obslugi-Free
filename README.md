@@ -61,6 +61,11 @@ Instalator `ksef-darmowa.sh`, który działa z pendrive'a i bez internetu, jest 
 
 Token, certyfikat i faktury zostają na Twoim serwerze. W zgłoszeniach na GitHub nie podawaj tokenów, certyfikatów ani prawdziwych faktur.
 
+## Kontakt
+
+Pytania, błędy i pomysły zgłaszaj w zakładce [Issues](https://github.com/karol154/KSeF-do-obslugi-Free/issues).
+Nie wysyłaj tokenów, certyfikatów ani prawdziwych faktur.
+
 ## Dla programistów
 
 - Python 3, klient KSeF w `ksef/`, okno Cockpita w `deploy/cockpit/`. Numer wersji: `ksef/__init__.py`, historia: [ZMIANY.md](ZMIANY.md).
