@@ -1,0 +1,59 @@
+**********************************************************************
+*                                                                    *
+*          UWAGA, WAŻNE: TYLKO ŚRODOWISKO TESTOWE                    *
+*                                                                    *
+**********************************************************************
+Nie używaj tego w środowisku produkcyjnym ani demo. Nie zmieniaj adresu
+w skrypcie. Faktura wysłana do produkcyjnego KSeF jest prawdziwą fakturą.
+
+FAKTURY TESTOWE DO KSeF - OPIS
+
+DO CZEGO TO SŁUŻY
+Program KSeF Free tylko odbiera faktury. Żeby go wypróbować, ktoś musi
+najpierw wysłać faktury na NIP ustawiony w programie. Robi to Claude po
+wklejeniu tekstu z pliku prompt_faktury_testowe_KSeF.txt. Wszystko dzieje
+się w testowym KSeF, a dane są zmyślone.
+
+JAK UŻYĆ
+1. W programie, w dziale "Godziny i środowisko", wybierz środowisko Testowe.
+2. W dziale "Firma i token" sprawdź NIP firmy i czy ma działający token testowy.
+3. Otwórz prompt_faktury_testowe_KSeF.txt i w pierwszej linii wpisz ten NIP.
+4. Skopiuj całość i wklej do Claude. Wysyłanie trwa około minuty.
+5. Po około 4 minutach naciśnij w programie "Odbierz teraz". Jeśli przyjdzie
+   mniej niż 10 faktur, naciśnij jeszcze raz po 2 minutach.
+
+GDZIE WKLEIĆ
+- Claude Code na komputerze.
+- Zwykły czat claude.ai: najpierw włącz Settings, Capabilities, "Allow
+  network egress". Jeśli jest tam lista domen, dodaj api-test.ksef.mf.gov.pl.
+  W zwykłym czacie i na Windowsie nie było to jeszcze sprawdzane.
+
+CO ZOSTANIE WYSŁANE
+Numery mają postać TEST/data/kod/01 do 10.
+
+01  Papirus Test            1077,48 zł   zwykła faktura, VAT 23%
+02  Papirus Test             350,55 zł   po terminie płatności
+03  Papirus Test             -61,50 zł   korekta do 01
+04  Hotel Testowy            855,00 zł   trzy stawki VAT, zapłacona kartą
+05  Medycyna Pracy Test     1680,00 zł   zwolniona z VAT
+06  Stal-Test Hurtownia    19581,60 zł   podzielona płatność, wysoka kwota
+07  SoftTest Licencje       1537,49 EUR  faktura w euro
+08  Papirus Test             929,88 zł   zmienione konto bankowe
+09  Papirus Test (inny NIP)  270,60 zł   zmieniony NIP sprzedawcy
+10  Rejestr Firm Test       1845,00 zł   podejrzany opis
+
+CO POWINIEN POKAZAĆ DZIAŁ ANTY-SCAM
+- Nowa firma: wszystkie oprócz 04, która jest już zapłacona.
+- Zmiana konta: 08.
+- Zmiana NIP: 09.
+- Kwota lub opis: 06 i 10.
+Ostrzeżenia "Możliwy duplikat" nie da się tak sprawdzić, bo KSeF odrzuca
+fakturę z powtórzonym numerem.
+Przy kolejnych próbach na ten sam NIP ostrzeżenia o zmianie NIP mogą pojawić
+się też przy innych fakturach, bo nazwy sprzedawców są te same, a NIP-y nowe.
+
+NA CO UWAŻAĆ
+- Każde uruchomienie wysyła nowe 10 faktur. Z KSeF nie da się ich usunąć.
+- Do testowego KSeF każdy może zalogować się na dowolny NIP i zobaczyć te
+  faktury. Najlepiej używać zmyślonego NIP-u.
+- Tokenu, certyfikatu ani hasła nie trzeba nikomu podawać.

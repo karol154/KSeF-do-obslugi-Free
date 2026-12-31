@@ -57,6 +57,13 @@ Kopia maszyny zawiera faktury oraz token albo certyfikat, więc ją chroń.
 
 Instalator `ksef-darmowa.sh`, który działa z pendrive'a i bez internetu, jest za duży na zwykły plik w repozytorium. Będzie w dziale **Releases**.
 
+## Faktury testowe
+
+> **UWAGA, WAŻNE: TYLKO ŚRODOWISKO TESTOWE**
+
+Żeby wypróbować program bez prawdziwych faktur, wklej do Claude [gotowy tekst](docs/faktury-testowe/prompt_faktury_testowe_KSeF.txt).
+Claude wyśle osobnym skryptem 10 zmyślonych faktur do testowego KSeF, a program je odbierze. Najpierw przeczytaj [opis](docs/faktury-testowe/opis_faktury_testowe_KSeF.txt).
+
 ## Bezpieczeństwo
 
 Token, certyfikat i faktury zostają na Twoim serwerze. W zgłoszeniach na GitHub nie podawaj tokenów, certyfikatów ani prawdziwych faktur.

@@ -1,0 +1,276 @@
+NIP NABYWCY: [WPISZ 10 CYFR]
+
+Wyślij fikcyjne faktury do testowego KSeF (api-test.ksef.mf.gov.pl) na NIP podany wyżej, skryptem z końca tej wiadomości.
+
+1. Jeśli wyżej nie ma NIP-u, zapytaj o niego i poczekaj. Nie zgaduj.
+2. Zapisz skrypt bez zmian jako wyslij_testowe.py w nowym, pustym folderze. Zainstaluj: pip install requests cryptography lxml tzdata
+3. Uruchom tylko raz: python3 wyslij_testowe.py NIP
+   Każde uruchomienie wysyła nowe 10 faktur, których nie da się usunąć.
+4. Nie zmieniaj adresu na produkcyjny ani demo i nie wpisuj prawdziwych firm. Nie proś mnie o token, certyfikat ani hasło, nie są potrzebne.
+5. Jeśli nie masz połączenia z api-test.ksef.mf.gov.pl, nie szukaj obejścia, tylko mi o tym napisz.
+6. Na koniec pokaż tabelę: numer faktury, sprzedawca, kwota, numer KSeF, co sprawdza. Za wysłane uznaj tylko faktury z „PRZYJĘTA” i numerem KSeF. Przy błędzie pokaż jego dokładną treść i to, co zostało już przyjęte.
+
+```python
+"""Wysyła 10 FIKCYJNYCH faktur do TESTOWEGO KSeF na podany NIP nabywcy. Adres testowy jest wpisany na stałe.
+Użycie: python3 wyslij_testowe.py NIP [--nazwa "Firma Test"] [--bez-wysylki]
+Wymaga: pip install requests cryptography lxml"""
+import argparse, base64, datetime as dt, hashlib, os, random, re, sys, time
+from copy import deepcopy
+from decimal import Decimal as D, ROUND_HALF_UP
+from xml.sax.saxutils import escape
+from zoneinfo import ZoneInfo
+
+import requests
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, padding as dopelnienie
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.primitives.serialization import Encoding
+from cryptography.x509.oid import NameOID
+from lxml import etree
+
+API = "https://api-test.ksef.mf.gov.pl/v2"      # tylko środowisko testowe, nie zmieniać
+DS, XA = "http://www.w3.org/2000/09/xmldsig#", "http://uri.etsi.org/01903/v1.3.2#"
+C14N, SHA = "http://www.w3.org/2001/10/xml-exc-c14n#", "http://www.w3.org/2001/04/xmlenc#sha256"
+los = random.SystemRandom()
+b64 = lambda b: base64.b64encode(b).decode()
+skrot = lambda b: b64(hashlib.sha256(b).digest())
+grosze = lambda v: D(v).quantize(D("0.01"), ROUND_HALF_UP)
+
+
+# ---------- NIP i rachunek
+def nip_ok(n):
+    if not re.fullmatch(r"[1-9]((\d[1-9])|([1-9]\d))\d{7}", n):
+        return False
+    return sum(int(c) * w for c, w in zip(n, (6, 5, 7, 2, 3, 4, 5, 6, 7))) % 11 == int(n[9])
+
+
+def nip_fikcyjny():
+    while True:
+        n = f"999{los.randrange(10**7):07d}"
+        if nip_ok(n):
+            return n
+
+
+def rachunek():
+    b = f"99999999{los.randrange(10**16):016d}"  # nieistniejący numer banku
+    return f"{98 - int(b + '252100') % 97:02d}{b}"
+
+
+# ---------- HTTP i logowanie
+def api(metoda, sciezka, token=None, **kw):
+    h = {"Accept": "application/json", **kw.pop("headers", {})}
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+    for _ in range(5):
+        r = requests.request(metoda, API + sciezka, headers=h, timeout=60, **kw)
+        if r.status_code != 429:
+            break
+        time.sleep(int(r.headers.get("Retry-After") or 5) + 1)
+    if r.status_code >= 300:
+        sys.exit(f"BŁĄD {metoda} {sciezka}: HTTP {r.status_code}\n{r.text[:2000]}")
+    return r.json() if r.content else {}
+
+
+def czekaj(sciezka, token, limit=120):
+    koniec = time.time() + limit
+    while True:
+        s = api("GET", sciezka, token)
+        if s["status"]["code"] >= 200 or time.time() > koniec:
+            return s
+        time.sleep(2)
+
+
+def c14n(el):
+    return etree.tostring(el, method="c14n", exclusive=True, with_comments=False)
+
+
+def podpisz(xml, klucz, cert):
+    """XAdES-BES, podpis otaczany, RSA-SHA256."""
+    root = etree.fromstring(xml)
+    der = cert.public_bytes(Encoding.DER)
+    czas = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    met = f'<ds:DigestMethod Algorithm="{SHA}"/>'
+    root.append(etree.fromstring(
+        f'<ds:Signature xmlns:ds="{DS}" Id="Signature"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="{C14N}"/>'
+        f'<ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>'
+        f'<ds:Reference URI=""><ds:Transforms><ds:Transform Algorithm="{DS}enveloped-signature"/>'
+        f'<ds:Transform Algorithm="{C14N}"/></ds:Transforms>{met}<ds:DigestValue/></ds:Reference>'
+        f'<ds:Reference URI="#SignedProperties" Type="http://uri.etsi.org/01903#SignedProperties"><ds:Transforms>'
+        f'<ds:Transform Algorithm="{C14N}"/></ds:Transforms>{met}<ds:DigestValue/></ds:Reference></ds:SignedInfo>'
+        f'<ds:SignatureValue/><ds:KeyInfo><ds:X509Data><ds:X509Certificate>{b64(der)}</ds:X509Certificate></ds:X509Data></ds:KeyInfo>'
+        f'<ds:Object><xades:QualifyingProperties xmlns:xades="{XA}" Target="#Signature"><xades:SignedProperties Id="SignedProperties">'
+        f'<xades:SignedSignatureProperties><xades:SigningTime>{czas}</xades:SigningTime><xades:SigningCertificate><xades:Cert>'
+        f'<xades:CertDigest>{met}<ds:DigestValue>{skrot(der)}</ds:DigestValue></xades:CertDigest><xades:IssuerSerial>'
+        f'<ds:X509IssuerName>{escape(cert.issuer.rfc4514_string())}</ds:X509IssuerName><ds:X509SerialNumber>{cert.serial_number}</ds:X509SerialNumber>'
+        f'</xades:IssuerSerial></xades:Cert></xades:SigningCertificate></xades:SignedSignatureProperties></xades:SignedProperties>'
+        f'</xades:QualifyingProperties></ds:Object></ds:Signature>'))
+    sig = root[-1]
+    bez = deepcopy(root)
+    bez.remove(bez[-1])
+    d1, d2 = sig.findall(f"{{{DS}}}SignedInfo/{{{DS}}}Reference/{{{DS}}}DigestValue")
+    d1.text, d2.text = skrot(c14n(bez)), skrot(c14n(sig.find(f".//{{{XA}}}SignedProperties")))
+    sig.find(f"{{{DS}}}SignatureValue").text = b64(klucz.sign(c14n(sig[0]), padding.PKCS1v15(), hashes.SHA256()))
+    return etree.tostring(root, xml_declaration=True, encoding="utf-8")
+
+
+def zaloguj(nip):
+    """Testowy KSeF przyjmuje certyfikat samopodpisany z numerem TINPL-<NIP>."""
+    klucz = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    kto = x509.Name([x509.NameAttribute(o, v) for o, v in (
+        (NameOID.GIVEN_NAME, "Jan"), (NameOID.SURNAME, "Testowy"), (NameOID.SERIAL_NUMBER, f"TINPL-{nip}"),
+        (NameOID.COMMON_NAME, "Jan Testowy"), (NameOID.COUNTRY_NAME, "PL"))])
+    teraz = dt.datetime.now(dt.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(kto).issuer_name(kto).public_key(klucz.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(teraz - dt.timedelta(hours=1))
+            .not_valid_after(teraz + dt.timedelta(days=2)).sign(klucz, hashes.SHA256()))
+    wyzwanie = api("POST", "/auth/challenge", json={})["challenge"]
+    xml = (f'<?xml version="1.0" encoding="utf-8"?><AuthTokenRequest xmlns="http://ksef.mf.gov.pl/auth/token/2.0"><Challenge>{wyzwanie}</Challenge>'
+           f'<ContextIdentifier><Nip>{nip}</Nip></ContextIdentifier><SubjectIdentifierType>certificateSubject</SubjectIdentifierType></AuthTokenRequest>')
+    r = api("POST", "/auth/xades-signature", data=podpisz(xml.encode(), klucz, cert),
+            headers={"Content-Type": "application/xml"}, params={"verifyCertificateChain": "false"})
+    t = r["authenticationToken"]["token"]
+    s = czekaj(f"/auth/{r['referenceNumber']}", t)
+    if s["status"]["code"] != 200:
+        sys.exit(f"BŁĄD logowania NIP {nip}: {s['status']}")
+    return api("POST", "/auth/token/redeem", t)["accessToken"]["token"]
+
+
+# ---------- faktura FA(3)
+STAWKI = {"23": ("P_13_1", "P_14_1"), "8": ("P_13_2", "P_14_2"), "5": ("P_13_3", "P_14_3"), "zw": ("P_13_7", None)}
+e = lambda t, v: "" if v in (None, "") else f"<{t}>{escape(str(v))}</{t}>"
+
+
+def podmiot(tag, nip, nazwa, a1, a2, reszta=""):
+    return (f"<{tag}><DaneIdentyfikacyjne>{e('NIP', nip)}{e('Nazwa', nazwa)}</DaneIdentyfikacyjne><Adres><KodKraju>PL</KodKraju>"
+            f"{e('AdresL1', a1)}{e('AdresL2', a2)}</Adres>{reszta}</{tag}>")
+
+
+def faktura(f, nabywca):
+    """f: firma, nr, data, termin, poz=[(nazwa, jm, ilość, cena netto, stawka)]; opcjonalnie wal, kurs, mpp, zaplacono, konto, kor, zw."""
+    s, wal, sumy, wiersze = f["firma"], f.get("wal", "PLN"), {}, ""
+    for i, (nazwa, jm, il, cena, st) in enumerate(f["poz"], 1):
+        w = grosze(D(il) * D(cena))
+        sumy[st] = sumy.get(st, D(0)) + w
+        wiersze += (f"<FaWiersz><NrWierszaFa>{i}</NrWierszaFa>{e('P_7', nazwa)}{e('P_8A', jm)}{e('P_8B', il)}{e('P_9A', cena)}{e('P_11', w)}"
+                    f"{e('P_12', st)}{'<P_12_Zal_15>1</P_12_Zal_15>' if f.get('mpp') else ''}{e('KursWaluty', f.get('kurs'))}</FaWiersz>")
+    pola, brutto = "", D(0)
+    for st, (pn, pv) in STAWKI.items():
+        if st in sumy:
+            vat = grosze(sumy[st] * D(st) / 100) if pv else D(0)
+            pola += e(pn, sumy[st]) + (e(pv, vat) if pv else "") + (e(pv + "W", grosze(vat * D(f["kurs"]))) if pv and wal != "PLN" else "")
+            brutto += sumy[st] + vat
+    f["brutto"] = f"{brutto} {wal}"
+    kor = ""
+    if f.get("kor"):
+        data, nr, nrk = f["kor"]
+        kor = (f"<PrzyczynaKorekty>Rabat po sprzedaży</PrzyczynaKorekty><TypKorekty>2</TypKorekty><DaneFaKorygowanej>{e('DataWystFaKorygowanej', data)}"
+               f"{e('NrFaKorygowanej', nr)}<NrKSeF>1</NrKSeF>{e('NrKSeFFaKorygowanej', nrk)}</DaneFaKorygowanej>")
+    zw = f"<P_19>1</P_19>{e('P_19A', f['zw'])}" if f.get("zw") else "<P_19N>1</P_19N>"
+    if f.get("zaplacono"):
+        plat = f"<Zaplacono>1</Zaplacono>{e('DataZaplaty', f['zaplacono'])}<FormaPlatnosci>2</FormaPlatnosci>"
+    else:
+        plat = (f"<TerminPlatnosci>{e('Termin', f['termin'])}</TerminPlatnosci><FormaPlatnosci>6</FormaPlatnosci>"
+                f"<RachunekBankowy>{e('NrRB', f.get('konto') or s['konto'])}<NazwaBanku>Bank Fikcyjny</NazwaBanku></RachunekBankowy>")
+    return (f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/"><Naglowek>'
+            f'<KodFormularza kodSystemowy="FA (3)" wersjaSchemy="1-0E">FA</KodFormularza><WariantFormularza>3</WariantFormularza>'
+            f'<DataWytworzeniaFa>{dt.datetime.now(dt.timezone.utc):%Y-%m-%dT%H:%M:%SZ}</DataWytworzeniaFa><SystemInfo>DANE FIKCYJNE - test odbioru</SystemInfo></Naglowek>'
+            + podmiot("Podmiot1", s["nip"], s["nazwa"], "ul. Fikcyjna 1", "00-001 Warszawa")
+            + podmiot("Podmiot2", *nabywca, "ul. Testowa 20", "00-002 Warszawa", "<JST>2</JST><GV>2</GV>")
+            + f"<Fa><KodWaluty>{wal}</KodWaluty>{e('P_1', f['data'])}{e('P_2', f['nr'])}{'' if kor else e('P_6', f['data'])}{pola}{e('P_15', brutto)}"
+            f"<Adnotacje><P_16>2</P_16><P_17>2</P_17><P_18>2</P_18><P_18A>{1 if f.get('mpp') else 2}</P_18A><Zwolnienie>{zw}</Zwolnienie>"
+            f"<NoweSrodkiTransportu><P_22N>1</P_22N></NoweSrodkiTransportu><P_23>2</P_23><PMarzy><P_PMarzyN>1</P_PMarzyN></PMarzy></Adnotacje>"
+            f"<RodzajFaktury>{'KOR' if kor else 'VAT'}</RodzajFaktury>{kor}{wiersze}<Platnosc>{plat}</Platnosc></Fa>"
+            f"<Stopka><Informacje><StopkaFaktury>FAKTURA FIKCYJNA - dane testowe</StopkaFaktury></Informacje></Stopka></Faktura>").encode()
+
+
+def zestaw():
+    dzis = dt.datetime.now(ZoneInfo("Europe/Warsaw")).date()
+    d = lambda n: (dzis + dt.timedelta(days=n)).isoformat()
+    firma = lambda nazwa: dict(nazwa=nazwa, nip=nip_fikcyjny(), konto=rachunek())
+    papier, stal, soft, med, hotel, rejestr = map(firma, (
+        "Papirus Test Sp. z o.o.", "Stal-Test Hurtownia Sp. z o.o.", "SoftTest Licencje Sp. z o.o.",
+        "Medycyna Pracy Test Sp. z o.o.", "Hotel Testowy Sp. z o.o.", "Rejestr Firm Test Sp. z o.o."))
+    papier2 = {**papier, "nip": nip_fikcyjny()}
+    while papier2["nip"] <= papier["nip"]:      # przy tym samym dniu program uznaje wyższy NIP za nowszy
+        papier["nip"], papier2["nip"] = nip_fikcyjny(), nip_fikcyjny()
+    p = f"TEST/{dzis:%Y%m%d}/{los.randrange(16**4):04X}/"
+    return [
+        dict(opis="zwykła, 23%", firma=papier, nr=p + "01", data=d(-3), termin=d(14),
+             poz=[("Papier ksero A4", "ryza", "20", "18.90", "23"), ("Toner czarny XL", "szt.", "2", "249.00", "23")]),
+        dict(opis="po terminie płatności", firma=papier, nr=p + "02", data=d(-20), termin=d(-6), poz=[("Segregator A4", "szt.", "30", "9.50", "23")]),
+        dict(opis="korekta do 01 (kwota ujemna)", firma=papier, nr=p + "03", data=d(0), termin=d(14), kor=p + "01", poz=[("Rabat po sprzedaży", "usł.", "1", "-50.00", "23")]),
+        dict(opis="trzy stawki VAT, zapłacona kartą", firma=hotel, nr=p + "04", data=d(-2), zaplacono=d(-2),
+             poz=[("Nocleg", "doba", "2", "350.00", "8"), ("Parking", "doba", "2", "30.00", "23"), ("Pieczywo", "kpl.", "1", "24.00", "5")]),
+        dict(opis="zwolniona z VAT", firma=med, nr=p + "05", data=d(-1), termin=d(13), zw="art. 43 ust. 1 pkt 18 ustawy o VAT",
+             poz=[("Badania okresowe pracowników", "os.", "12", "140.00", "zw")]),
+        dict(opis="podzielona płatność, powyżej 15 000 zł", firma=stal, nr=p + "06", data=d(-1), termin=d(30), mpp=True, poz=[("Blacha gorącowalcowana 6 mm", "t", "4", "3980.00", "23")]),
+        dict(opis="w euro", firma=soft, nr=p + "07", data=d(-1), termin=d(30), wal="EUR", kurs="4.2350", poz=[("Licencja roczna CAD", "szt.", "1", "1249.99", "23")]),
+        dict(opis="znany sprzedawca, inne konto bankowe", firma=papier, nr=p + "08", data=d(0), termin=d(7), konto=rachunek(), poz=[("Papier ksero A4", "ryza", "40", "18.90", "23")]),
+        dict(opis="ta sama nazwa sprzedawcy, inny NIP", firma=papier2, nr=p + "09", data=d(0), termin=d(7), poz=[("Koperty C5", "op.", "10", "22.00", "23")]),
+        dict(opis="podejrzany opis i nowa firma", firma=rejestr, nr=p + "10", data=d(0), termin=d(3), poz=[("Opłata rejestracyjna, wpis do rejestru przedsiębiorców", "usł.", "1", "1500.00", "23")]),
+    ]
+
+
+# ---------- wysyłka
+def wyslij(faktury, nabywca, folder):
+    cert = next(k for k in api("GET", "/security/public-key-certificates") if "SymmetricKeyEncryption" in k["usage"])
+    rsa_mf = x509.load_der_x509_certificate(base64.b64decode(cert["certificate"])).public_key()
+    numery, zle = {}, 0
+    for nip in dict.fromkeys(f["firma"]["nip"] for f in faktury):       # jedna sesja na sprzedawcę
+        token, klucz, iv = zaloguj(nip), os.urandom(32), os.urandom(16)
+        oaep = padding.OAEP(padding.MGF1(hashes.SHA256()), hashes.SHA256(), None)
+        sesja = api("POST", "/sessions/online", token, json={
+            "formCode": {"systemCode": "FA (3)", "schemaVersion": "1-0E", "value": "FA"},
+            "encryption": {"encryptedSymmetricKey": b64(rsa_mf.encrypt(klucz, oaep)), "initializationVector": b64(iv),
+                           "publicKeyId": cert.get("publicKeyId")}})["referenceNumber"]
+        for f in (f for f in faktury if f["firma"]["nip"] == nip):
+            if f.get("kor"):
+                f["kor"] = next((x["data"], x["nr"], numery.get(x["nr"])) for x in faktury if x["nr"] == f["kor"])
+                if not f["kor"][2]:
+                    print(f"POMINIĘTA  {f['nr']}: faktura korygowana nie została przyjęta"); zle += 1
+                    continue
+            xml = zapisz(f, nabywca, folder)
+            pad = dopelnienie.PKCS7(128).padder()
+            enc = Cipher(algorithms.AES(klucz), modes.CBC(iv)).encryptor()
+            szyfr = enc.update(pad.update(xml) + pad.finalize()) + enc.finalize()
+            ref = api("POST", f"/sessions/online/{sesja}/invoices", token, json={
+                "offlineMode": False, "invoiceHash": skrot(xml), "invoiceSize": len(xml), "encryptedInvoiceHash": skrot(szyfr),
+                "encryptedInvoiceSize": len(szyfr), "encryptedInvoiceContent": b64(szyfr)})["referenceNumber"]
+            s = czekaj(f"/sessions/{sesja}/invoices/{ref}", token)
+            if s["status"]["code"] == 200:
+                numery[f["nr"]] = s["ksefNumber"]
+                print(f"PRZYJĘTA   {f['nr']}  {f['brutto']:>14}  {s['ksefNumber']}  {f['firma']['nazwa']}: {f['opis']}", flush=True)
+            else:
+                zle += 1
+                print(f"ODRZUCONA  {f['nr']}  {s['status']}", flush=True)
+        api("POST", f"/sessions/online/{sesja}/close", token)
+    print(f"\nPrzyjęte: {len(numery)} z {len(faktury)}. Nabywca: NIP {nabywca[0]}. Kopie XML: {folder}")
+    return zle
+
+
+def zapisz(f, nabywca, folder):
+    xml = faktura(f, nabywca)
+    with open(os.path.join(folder, f["nr"].replace("/", "_") + ".xml"), "wb") as p:
+        p.write(xml)
+    return xml
+
+
+if __name__ == "__main__":
+    a = argparse.ArgumentParser()
+    a.add_argument("nip"); a.add_argument("--nazwa", default="Firma Testowa Sp. z o.o."); a.add_argument("--bez-wysylki", action="store_true")
+    a = a.parse_args()
+    nip = re.sub(r"[\s-]", "", a.nip)
+    if not nip_ok(nip):
+        sys.exit(f"NIP {a.nip} jest niepoprawny (cyfra kontrolna albo długość)")
+    folder = os.path.abspath("faktury_testowe"); os.makedirs(folder, exist_ok=True)
+    faktury = zestaw()
+    if a.bez_wysylki:
+        for f in faktury:
+            if f.get("kor"):
+                f["kor"] = (f["data"], f["kor"], "9990000000-20260101-000000000000-00")
+            zapisz(f, (nip, a.nazwa), folder)
+            print(f["nr"], f["brutto"], f["firma"]["nazwa"], "-", f["opis"])
+        sys.exit(f"Nic nie wysłano. Pliki: {folder}")
+    sys.exit(1 if wyslij(faktury, (nip, a.nazwa), folder) else 0)
+```
